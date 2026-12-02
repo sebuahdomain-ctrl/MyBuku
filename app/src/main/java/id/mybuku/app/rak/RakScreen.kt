@@ -124,6 +124,7 @@ fun RakScreen(
                 ) { book ->
                     BookRow(
                         book = book,
+                        progressPercent = uiState.progressPercentByBookId[book.id],
                         onClick = { viewModel.onBookClicked(book, onOpenPdf) },
                     )
                     HorizontalDivider()
@@ -136,6 +137,7 @@ fun RakScreen(
 @Composable
 private fun BookRow(
     book: BookEntity,
+    progressPercent: Int?,
     onClick: () -> Unit,
 ) {
     Column(
@@ -147,6 +149,12 @@ private fun BookRow(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(text = "${book.displayName} (${book.type.name})")
+        if (progressPercent != null) {
+            Text(
+                text = "Progres: $progressPercent%",
+                modifier = Modifier.testTag("teks-persen-progres"),
+            )
+        }
         if (book.isMissing) {
             Text(
                 text = "file tidak ditemukan",

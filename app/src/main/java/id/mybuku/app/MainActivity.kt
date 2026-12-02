@@ -31,24 +31,30 @@ class MainActivity : ComponentActivity() {
                         factory = PdfReaderViewModel.provideFactory(applicationContext),
                     )
 
+                    var activeBookId by rememberSaveable { mutableStateOf<Long?>(null) }
                     var activePdfUri by rememberSaveable { mutableStateOf<String?>(null) }
 
+                    val currentBookId = activeBookId
                     val currentPdfUri = activePdfUri
-                    if (currentPdfUri == null) {
+                    if (currentBookId == null || currentPdfUri == null) {
                         RakScreen(
                             viewModel = rakViewModel,
                             onOpenPdf = { book ->
+                                activeBookId = book.id
                                 activePdfUri = book.uri
                             },
                         )
                     } else {
                         PdfReaderScreen(
+                            bookId = currentBookId,
                             bookUri = currentPdfUri,
                             viewModel = pdfReaderViewModel,
                             onBack = {
+                                activeBookId = null
                                 activePdfUri = null
                             },
                             onOpenFailed = { errorMessage ->
+                                activeBookId = null
                                 activePdfUri = null
                                 rakViewModel.showReaderError(errorMessage)
                             },

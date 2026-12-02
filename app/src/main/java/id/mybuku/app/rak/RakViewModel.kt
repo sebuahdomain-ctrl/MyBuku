@@ -13,6 +13,7 @@ import id.mybuku.app.data.BookType
 import id.mybuku.app.data.FolderAccessHelper
 import id.mybuku.app.data.FolderCheckResult
 import id.mybuku.app.data.MyBukuDatabase
+import id.mybuku.app.progres.ReadingProgressRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +27,7 @@ class RakViewModel(
     private val bookFolderPreferences: BookFolderPreferences,
     private val folderAccessHelper: FolderAccessHelper,
     private val bookRepository: BookRepository,
+    private val readingProgressRepository: ReadingProgressRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RakUiState())
@@ -36,6 +38,13 @@ class RakViewModel(
             bookRepository.observeBooks().collect { storedBooks ->
                 _uiState.update { current ->
                     current.copy(books = storedBooks)
+                }
+            }
+        }
+        viewModelScope.launch {
+            readingProgressRepository.observeProgressPercentByBookId().collect { progressMap ->
+                _uiState.update { current ->
+                    current.copy(progressPercentByBookId = progressMap)
                 }
             }
         }
@@ -175,13 +184,16 @@ class RakViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     val folderAccessHelper = FolderAccessHelper(appContext)
-                    val bookDao = MyBukuDatabase.getInstance(appContext).bookDao()
+                    val database = MyBukuDatabase.getInstance(appContext)
                     return RakViewModel(
                         bookFolderPreferences = BookFolderPreferences(appContext),
                         folderAccessHelper = folderAccessHelper,
                         bookRepository = BookRepository(
-                            bookDao = bookDao,
+                            bookDao = database.bookDao(),
                             folderAccessHelper = folderAccessHelper,
+                        ),
+                        readingProgressRepository = ReadingProgressRepository(
+                            readingProgressDao = database.readingProgressDao(),
                         ),
                     ) as T
                 }
