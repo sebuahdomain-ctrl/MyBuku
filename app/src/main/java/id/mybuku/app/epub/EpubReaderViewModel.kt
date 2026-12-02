@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import id.mybuku.app.data.MyBukuDatabase
 import id.mybuku.app.pengaturan.EpubFontSizePreferences
 import id.mybuku.app.pengaturan.EpubFontSizeRepository
+import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.pengaturan.ReaderThemePreferences
 import id.mybuku.app.pengaturan.ReaderThemeRepository
 import id.mybuku.app.status.BookStatusRepository

@@ -20,6 +20,14 @@ object EpubHtmlProcessor {
     private val HTML_OPEN_REGEX = Regex("(?is)<html\\b[^>]*>")
     private val BODY_CLOSE_REGEX = Regex("(?is)</body>")
 
+    /** Replaces only the first match, using a lambda (Kotlin's Regex.replaceFirst only accepts a String). */
+    private fun Regex.replaceFirstWith(input: String, transform: (MatchResult) -> String): String {
+        val match = find(input) ?: return input
+        return input.substring(0, match.range.first) +
+            transform(match) +
+            input.substring(match.range.last + 1)
+    }
+
     fun buildChapterBaseUrl(chapterZipPath: String): String {
         val cleanPath = chapterZipPath.trimStart('/')
         return "$LOCAL_ORIGIN/$cleanPath"
@@ -43,17 +51,17 @@ object EpubHtmlProcessor {
             HEAD_CLOSE_REGEX.containsMatchIn(sanitized) -> {
                 var withMeta = sanitized
                 if (HEAD_OPEN_REGEX.containsMatchIn(withMeta)) {
-                    withMeta = HEAD_OPEN_REGEX.replaceFirst(withMeta) { match ->
+                    withMeta = HEAD_OPEN_REGEX.replaceFirstWith(withMeta) { match ->
                         "${match.value}\n$headMeta"
                     }
                 } else {
                     withMeta = "$headMeta\n$withMeta"
                 }
-                HEAD_CLOSE_REGEX.replaceFirst(withMeta) { "\n$themeStyle\n</head>" }
+                HEAD_CLOSE_REGEX.replaceFirstWith(withMeta) { "\n$themeStyle\n</head>" }
             }
 
             HTML_OPEN_REGEX.containsMatchIn(sanitized) -> {
-                HTML_OPEN_REGEX.replaceFirst(sanitized) { match ->
+                HTML_OPEN_REGEX.replaceFirstWith(sanitized) { match ->
                     "${match.value}\n<head>$headMeta\n$themeStyle</head>"
                 }
             }
@@ -64,7 +72,7 @@ object EpubHtmlProcessor {
         }
 
         if (BODY_CLOSE_REGEX.containsMatchIn(sanitized)) {
-            sanitized = BODY_CLOSE_REGEX.replaceFirst(sanitized) { "\n$themeStyle\n</body>" }
+            sanitized = BODY_CLOSE_REGEX.replaceFirstWith(sanitized) { "\n$themeStyle\n</body>" }
         }
 
         return sanitized
