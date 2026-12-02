@@ -1,6 +1,9 @@
-node_modules
-dist
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
 .DS_Store
-*.local
-android/app/build
-android/.gradle
+*.apk
+*.aab
