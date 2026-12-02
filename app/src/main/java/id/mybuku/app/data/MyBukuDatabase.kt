@@ -14,15 +14,23 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BookEntity::class,
         ReadingProgressEntity::class,
         BookmarkEntity::class,
+        BookZoomEntity::class,
+        EpubProgressEntity::class,
+        EpubBookmarkEntity::class,
+        BookStatusEntity::class,
     ],
-    version = 3,
+    version = 6,
     exportSchema = false,
 )
-@TypeConverters(BookTypeConverter::class)
+@TypeConverters(BookTypeConverter::class, BookStatusConverter::class)
 abstract class MyBukuDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
     abstract fun readingProgressDao(): ReadingProgressDao
     abstract fun bookmarkDao(): BookmarkDao
+    abstract fun bookZoomDao(): BookZoomDao
+    abstract fun epubProgressDao(): EpubProgressDao
+    abstract fun epubBookmarkDao(): EpubBookmarkDao
+    abstract fun bookStatusDao(): BookStatusDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -64,6 +72,99 @@ abstract class MyBukuDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `book_zoom` (
+                        `bookId` INTEGER NOT NULL,
+                        `zoomScale` REAL NOT NULL,
+                        PRIMARY KEY(`bookId`),
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `epub_progress` (
+                        `bookId` INTEGER NOT NULL,
+                        `chapterIndex` INTEGER NOT NULL,
+                        `totalChapters` INTEGER NOT NULL,
+                        `scrollFraction` REAL NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`bookId`),
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `epub_bookmarks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `bookId` INTEGER NOT NULL,
+                        `chapterIndex` INTEGER NOT NULL,
+                        `scrollFraction` REAL NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_epub_bookmarks_bookId_chapterIndex_scrollFraction`
+                    ON `epub_bookmarks` (`bookId`, `chapterIndex`, `scrollFraction`)
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `book_status` (
+                        `bookId` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        PRIMARY KEY(`bookId`),
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `book_status` (`bookId`, `status`)
+                    SELECT `rp`.`bookId`,
+                        CASE
+                            WHEN `rp`.`lastPage` >= `rp`.`totalPages` THEN 'FINISHED'
+                            ELSE 'READING'
+                        END
+                    FROM `reading_progress` AS `rp`
+                    INNER JOIN `books` AS `b` ON `b`.`id` = `rp`.`bookId`
+                    WHERE `rp`.`totalPages` > 0 AND `b`.`type` = 'PDF'
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `book_status` (`bookId`, `status`)
+                    SELECT `ep`.`bookId`,
+                        CASE
+                            WHEN `ep`.`chapterIndex` >= (`ep`.`totalChapters` - 1)
+                                 AND `ep`.`scrollFraction` >= 0.98 THEN 'FINISHED'
+                            ELSE 'READING'
+                        END
+                    FROM `epub_progress` AS `ep`
+                    INNER JOIN `books` AS `b` ON `b`.`id` = `ep`.`bookId`
+                    WHERE `ep`.`totalChapters` > 0 AND `b`.`type` = 'EPUB'
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var instance: MyBukuDatabase? = null
 
@@ -74,7 +175,7 @@ abstract class MyBukuDatabase : RoomDatabase() {
                     MyBukuDatabase::class.java,
                     "mybuku.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { db ->
                         instance = db

@@ -33,6 +33,15 @@ class ReadingProgressRepository(
         clampedPage - 1
     }
 
+    suspend fun isSavedProgressCompleted(
+        bookId: Long,
+        totalPages: Int,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (totalPages <= 0) return@withContext false
+        val saved = readingProgressDao.getProgressForBook(bookId) ?: return@withContext false
+        saved.lastPage >= totalPages
+    }
+
     suspend fun saveProgress(
         bookId: Long,
         pageIndex: Int,

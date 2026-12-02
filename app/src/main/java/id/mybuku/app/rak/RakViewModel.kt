@@ -9,14 +9,19 @@ import id.mybuku.app.data.AddBookResult
 import id.mybuku.app.data.BookEntity
 import id.mybuku.app.data.BookFolderPreferences
 import id.mybuku.app.data.BookRepository
+import id.mybuku.app.data.BookStatus
 import id.mybuku.app.data.BookType
 import id.mybuku.app.data.FolderAccessHelper
 import id.mybuku.app.data.FolderCheckResult
 import id.mybuku.app.data.MyBukuDatabase
+import id.mybuku.app.epub.EpubProgressRepository
 import id.mybuku.app.progres.ReadingProgressRepository
+import id.mybuku.app.status.BookShelfGrouper
+import id.mybuku.app.status.BookStatusRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,21 +33,43 @@ class RakViewModel(
     private val folderAccessHelper: FolderAccessHelper,
     private val bookRepository: BookRepository,
     private val readingProgressRepository: ReadingProgressRepository,
+    private val epubProgressRepository: EpubProgressRepository,
+    private val bookStatusRepository: BookStatusRepository,
 ) : ViewModel() {
 
+    private val selectedStatusFlow = MutableStateFlow(BookStatus.READING)
     private val _uiState = MutableStateFlow(RakUiState())
     val uiState: StateFlow<RakUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            bookRepository.observeBooks().collect { storedBooks ->
+            combine(
+                bookRepository.observeBooks(),
+                bookStatusRepository.observeStatusesByBookId(),
+                selectedStatusFlow,
+            ) { storedBooks, statusByBookId, selectedStatus ->
+                BookShelfGrouper.groupBooks(
+                    books = storedBooks,
+                    statusByBookId = statusByBookId,
+                    selectedStatus = selectedStatus,
+                )
+            }.collect { grouped ->
                 _uiState.update { current ->
-                    current.copy(books = storedBooks)
+                    current.copy(
+                        selectedStatus = grouped.selectedStatus,
+                        booksInSelectedStatus = grouped.booksInSelectedStatus,
+                        bookCountByStatus = grouped.countByStatus,
+                    )
                 }
             }
         }
         viewModelScope.launch {
-            readingProgressRepository.observeProgressPercentByBookId().collect { progressMap ->
+            combine(
+                readingProgressRepository.observeProgressPercentByBookId(),
+                epubProgressRepository.observeProgressPercentByBookId(),
+            ) { pdfProgressMap, epubProgressMap ->
+                pdfProgressMap + epubProgressMap
+            }.collect { progressMap ->
                 _uiState.update { current ->
                     current.copy(progressPercentByBookId = progressMap)
                 }
@@ -113,6 +140,7 @@ class RakViewModel(
     fun onBookClicked(
         book: BookEntity,
         onOpenPdf: (BookEntity) -> Unit,
+        onOpenEpub: (BookEntity) -> Unit,
     ) {
         if (book.isMissing) {
             _uiState.update { it.copy(errorMessage = "File tidak ditemukan") }
@@ -121,13 +149,30 @@ class RakViewModel(
 
         when (book.type) {
             BookType.EPUB -> {
-                _uiState.update { it.copy(errorMessage = "EPUB belum didukung") }
+                _uiState.update { it.copy(errorMessage = null) }
+                onOpenEpub(book)
             }
 
             BookType.PDF -> {
                 _uiState.update { it.copy(errorMessage = null) }
                 onOpenPdf(book)
             }
+        }
+    }
+
+    fun selectStatus(status: BookStatus) {
+        selectedStatusFlow.value = status
+    }
+
+    fun changeBookStatus(
+        bookId: Long,
+        newStatus: BookStatus,
+    ) {
+        viewModelScope.launch {
+            bookStatusRepository.setStatus(
+                bookId = bookId,
+                status = newStatus,
+            )
         }
     }
 
@@ -194,6 +239,12 @@ class RakViewModel(
                         ),
                         readingProgressRepository = ReadingProgressRepository(
                             readingProgressDao = database.readingProgressDao(),
+                        ),
+                        epubProgressRepository = EpubProgressRepository(
+                            epubProgressDao = database.epubProgressDao(),
+                        ),
+                        bookStatusRepository = BookStatusRepository(
+                            bookStatusDao = database.bookStatusDao(),
                         ),
                     ) as T
                 }

@@ -9,6 +9,7 @@ import id.mybuku.app.data.MyBukuDatabase
 import id.mybuku.app.pengaturan.ReaderThemePreferences
 import id.mybuku.app.pengaturan.ReaderThemeRepository
 import id.mybuku.app.progres.ReadingProgressRepository
+import id.mybuku.app.status.BookStatusRepository
 import id.mybuku.app.tanda.BookmarkRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -19,13 +20,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
-/** Coordinates opening, rendering, progress saving, bookmarks, theme, and closing a PDF document. */
+/** Coordinates opening, rendering, progress saving, zoom saving, bookmarks, theme, and closing a PDF document. */
 class PdfReaderViewModel(
     private val pdfDocumentController: PdfDocumentController,
     private val readingProgressRepository: ReadingProgressRepository,
+    private val pdfZoomRepository: PdfZoomRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val readerThemeRepository: ReaderThemeRepository,
+    private val bookStatusRepository: BookStatusRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PdfReaderUiState())
@@ -40,7 +44,10 @@ class PdfReaderViewModel(
     private var activeBookId: Long? = null
     private var activePageCount: Int = 0
     private var activePageIndex: Int = 0
+    private var activeZoomScale: Float = PdfZoomController.MIN_ZOOM
     private var lastPersistedProgress: Triple<Long, Int, Int>? = null
+    private var lastPersistedZoom: Pair<Long, Float>? = null
+    private var lastPersistedCompleted: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -62,7 +69,10 @@ class PdfReaderViewModel(
         activeBookId = null
         activePageCount = 0
         activePageIndex = 0
+        activeZoomScale = PdfZoomController.MIN_ZOOM
         lastPersistedProgress = null
+        lastPersistedZoom = null
+        lastPersistedCompleted = false
 
         _uiState.update { current ->
             PdfReaderUiState(
@@ -82,9 +92,18 @@ class PdfReaderViewModel(
                         bookId = bookId,
                         totalPages = result.pageCount,
                     )
+                    val wasAlreadyCompleted = readingProgressRepository.isSavedProgressCompleted(
+                        bookId = bookId,
+                        totalPages = result.pageCount,
+                    )
+                    bookStatusRepository.onBookOpened(bookId)
+                    val initialZoomScale = pdfZoomRepository.getZoomScale(bookId)
                     activeBookId = bookId
                     activePageCount = result.pageCount
                     activePageIndex = initialPageIndex
+                    activeZoomScale = initialZoomScale
+                    lastPersistedZoom = bookId to initialZoomScale
+                    lastPersistedCompleted = wasAlreadyCompleted
 
                     startObservingBookmarks(bookId)
 
@@ -93,6 +112,7 @@ class PdfReaderViewModel(
                             isLoading = false,
                             pageCount = result.pageCount,
                             initialPageIndex = initialPageIndex,
+                            initialZoomScale = initialZoomScale,
                             readerTheme = savedTheme,
                             openErrorMessage = null,
                         )
@@ -146,15 +166,9 @@ class PdfReaderViewModel(
         if (lastPersistedProgress == snapshot) return
 
         debounceSaveJob?.cancel()
-        lastPersistedProgress = snapshot
+        val newlyCompleted = markSnapshotPersisted(snapshot)
         viewModelScope.launch {
-            withContext(NonCancellable) {
-                readingProgressRepository.saveProgress(
-                    bookId = snapshot.first,
-                    pageIndex = snapshot.second,
-                    totalPages = snapshot.third,
-                )
-            }
+            executeProgressPersistence(snapshot, newlyCompleted)
         }
     }
 
@@ -192,13 +206,56 @@ class PdfReaderViewModel(
         }
     }
 
+    fun onZoomScaleChanged(zoomScale: Float) {
+        activeZoomScale = PdfZoomController.clampZoom(zoomScale)
+    }
+
+    fun saveZoomImmediately() {
+        val bookId = activeBookId ?: return
+        val zoomToSave = PdfZoomController.clampZoom(activeZoomScale)
+        val previous = lastPersistedZoom
+        if (previous != null && previous.first == bookId && abs(previous.second - zoomToSave) < 0.0005f) {
+            return
+        }
+
+        lastPersistedZoom = bookId to zoomToSave
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                pdfZoomRepository.saveZoomScale(
+                    bookId = bookId,
+                    zoomScale = zoomToSave,
+                )
+            }
+        }
+    }
+
     fun getCachedPage(pageIndex: Int): Bitmap? = pdfDocumentController.getCachedPage(pageIndex)
+
+    fun getCachedPageSize(pageIndex: Int): PdfPageSize? = pdfDocumentController.getCachedPageSize(pageIndex)
 
     suspend fun loadPage(
         pageIndex: Int,
         targetWidthPx: Int,
     ): Bitmap? {
         return pdfDocumentController.renderPage(pageIndex, targetWidthPx)
+    }
+
+    suspend fun renderVisibleRegion(
+        pageIndex: Int,
+        zoomScale: Float,
+        panX: Float,
+        panY: Float,
+        viewportWidthPx: Int,
+        viewportHeightPx: Int,
+    ): ZoomedPageBitmap? {
+        return pdfDocumentController.renderVisibleRegion(
+            pageIndex = pageIndex,
+            zoomScale = zoomScale,
+            panX = panX,
+            panY = panY,
+            viewportWidthPx = viewportWidthPx,
+            viewportHeightPx = viewportHeightPx,
+        )
     }
 
     fun preloadAdjacentPages(
@@ -219,6 +276,7 @@ class PdfReaderViewModel(
 
     fun closeBook() {
         saveProgressImmediately()
+        saveZoomImmediately()
         openJob?.cancel()
         preloadJob?.cancel()
         bookmarkObserveJob?.cancel()
@@ -226,6 +284,16 @@ class PdfReaderViewModel(
         activeBookId = null
         activePageCount = 0
         activePageIndex = 0
+        activeZoomScale = PdfZoomController.MIN_ZOOM
+        lastPersistedProgress = null
+        lastPersistedZoom = null
+        lastPersistedCompleted = false
+        _uiState.update { current ->
+            PdfReaderUiState(
+                isLoading = true,
+                readerTheme = current.readerTheme,
+            )
+        }
         closeJob = viewModelScope.launch {
             withContext(NonCancellable) {
                 pdfDocumentController.close()
@@ -259,13 +327,34 @@ class PdfReaderViewModel(
     ) {
         val snapshot = Triple(bookId, pageIndex, pageCount)
         if (lastPersistedProgress == snapshot) return
+        val newlyCompleted = markSnapshotPersisted(snapshot)
+        executeProgressPersistence(snapshot, newlyCompleted)
+    }
+
+    private fun markSnapshotPersisted(snapshot: Triple<Long, Int, Int>): Boolean {
         lastPersistedProgress = snapshot
+        val isNowCompleted = bookStatusRepository.isPdfCompleted(
+            pageIndex = snapshot.second,
+            totalPages = snapshot.third,
+        )
+        val newlyCompleted = isNowCompleted && !lastPersistedCompleted
+        lastPersistedCompleted = isNowCompleted
+        return newlyCompleted
+    }
+
+    private suspend fun executeProgressPersistence(
+        snapshot: Triple<Long, Int, Int>,
+        newlyCompleted: Boolean,
+    ) {
         withContext(NonCancellable) {
             readingProgressRepository.saveProgress(
-                bookId = bookId,
-                pageIndex = pageIndex,
-                totalPages = pageCount,
+                bookId = snapshot.first,
+                pageIndex = snapshot.second,
+                totalPages = snapshot.third,
             )
+            if (newlyCompleted) {
+                bookStatusRepository.onBookCompleted(snapshot.first)
+            }
         }
     }
 
@@ -283,11 +372,17 @@ class PdfReaderViewModel(
                         readingProgressRepository = ReadingProgressRepository(
                             readingProgressDao = database.readingProgressDao(),
                         ),
+                        pdfZoomRepository = PdfZoomRepository(
+                            bookZoomDao = database.bookZoomDao(),
+                        ),
                         bookmarkRepository = BookmarkRepository(
                             bookmarkDao = database.bookmarkDao(),
                         ),
                         readerThemeRepository = ReaderThemeRepository(
                             preferences = ReaderThemePreferences(appContext),
+                        ),
+                        bookStatusRepository = BookStatusRepository(
+                            bookStatusDao = database.bookStatusDao(),
                         ),
                     ) as T
                 }

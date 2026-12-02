@@ -8,6 +8,7 @@ data class PdfReaderUiState(
     val isLoading: Boolean = true,
     val pageCount: Int = 0,
     val initialPageIndex: Int = 0,
+    val initialZoomScale: Float = PdfZoomController.MIN_ZOOM,
     val bookmarks: List<BookmarkItem> = emptyList(),
     val bookmarkedPages: Set<Int> = emptySet(),
     val readerTheme: ReaderTheme = ReaderTheme.LIGHT,

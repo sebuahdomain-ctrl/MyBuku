@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.readerSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+internal val Context.readerSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "mybuku_reader_settings",
 )
 
