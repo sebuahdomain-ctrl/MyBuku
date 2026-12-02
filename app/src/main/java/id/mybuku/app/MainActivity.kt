@@ -14,11 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mybuku.app.baca.PdfReaderScreen
 import id.mybuku.app.baca.PdfReaderViewModel
+import id.mybuku.app.cadangan.CadanganScreen
+import id.mybuku.app.cadangan.CadanganViewModel
 import id.mybuku.app.data.BookType
 import id.mybuku.app.epub.EpubReaderScreen
 import id.mybuku.app.epub.EpubReaderViewModel
 import id.mybuku.app.rak.RakScreen
 import id.mybuku.app.rak.RakViewModel
+import id.mybuku.app.statistik.StatistikScreen
+import id.mybuku.app.statistik.StatistikViewModel
 
 /** Entry point switching between the plain Rak, PDF reader, and EPUB reader screens. */
 class MainActivity : ComponentActivity() {
@@ -42,6 +46,9 @@ class MainActivity : ComponentActivity() {
                     var activeBookTitle by rememberSaveable { mutableStateOf<String?>(null) }
                     var activeBookType by rememberSaveable { mutableStateOf<BookType?>(null) }
 
+                    var showStatistik by rememberSaveable { mutableStateOf(false) }
+                    var showCadangan by rememberSaveable { mutableStateOf(false) }
+
                     val currentBookId = activeBookId
                     val currentBookUri = activeBookUri
                     val currentBookType = activeBookType
@@ -54,9 +61,31 @@ class MainActivity : ComponentActivity() {
                     }
 
                     when {
+                        (currentBookId == null || currentBookUri == null || currentBookType == null) && showStatistik -> {
+                            val statistikViewModel: StatistikViewModel = viewModel(
+                                factory = StatistikViewModel.provideFactory(applicationContext),
+                            )
+                            StatistikScreen(
+                                viewModel = statistikViewModel,
+                                onBack = { showStatistik = false },
+                            )
+                        }
+
+                        (currentBookId == null || currentBookUri == null || currentBookType == null) && showCadangan -> {
+                            val cadanganViewModel: CadanganViewModel = viewModel(
+                                factory = CadanganViewModel.provideFactory(applicationContext),
+                            )
+                            CadanganScreen(
+                                viewModel = cadanganViewModel,
+                                onBack = { showCadangan = false },
+                            )
+                        }
+
                         currentBookId == null || currentBookUri == null || currentBookType == null -> {
                             RakScreen(
                                 viewModel = rakViewModel,
+                                onOpenStatistik = { showStatistik = true },
+                                onOpenCadangan = { showCadangan = true },
                                 onOpenPdf = { book ->
                                     activeBookId = book.id
                                     activeBookUri = book.uri

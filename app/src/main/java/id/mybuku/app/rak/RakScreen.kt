@@ -42,6 +42,8 @@ fun RakScreen(
     viewModel: RakViewModel,
     onOpenPdf: (BookEntity) -> Unit,
     onOpenEpub: (BookEntity) -> Unit,
+    onOpenStatistik: () -> Unit,
+    onOpenCadangan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -98,6 +100,20 @@ fun RakScreen(
                 modifier = Modifier.testTag("tombol-tambah-buku"),
             ) {
                 Text(text = "Tambah buku")
+            }
+
+            Button(
+                onClick = onOpenStatistik,
+                modifier = Modifier.testTag("tombol-statistik"),
+            ) {
+                Text(text = "Statistik")
+            }
+
+            Button(
+                onClick = onOpenCadangan,
+                modifier = Modifier.testTag("tombol-cadangan-data"),
+            ) {
+                Text(text = "Cadangan data")
             }
         }
 

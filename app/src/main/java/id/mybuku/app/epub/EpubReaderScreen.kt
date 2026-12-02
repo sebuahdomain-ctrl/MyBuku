@@ -42,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.mybuku.app.pengaturan.ReaderTheme
+import id.mybuku.app.statistik.ReadingTimeTracker
 import kotlin.math.roundToInt
 
 /** Plain EPUB reading screen with chapter navigation, font sizing, bookmarks, and theme toggle. */
@@ -62,6 +63,8 @@ fun EpubReaderScreen(
     val isDarkTheme = uiState.readerTheme == ReaderTheme.DARK
     val backgroundColor = if (isDarkTheme) Color.Black else Color.White
     val contentColor = if (isDarkTheme) Color.White else Color.Black
+
+    ReadingTimeTracker()
 
     val handleBack = {
         viewModel.saveProgressImmediately()

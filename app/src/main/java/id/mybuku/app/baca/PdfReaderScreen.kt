@@ -71,6 +71,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.mybuku.app.pengaturan.ReaderTheme
+import id.mybuku.app.statistik.ReadingTimeTracker
 import id.mybuku.app.tanda.BookmarkItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -107,6 +108,8 @@ fun PdfReaderScreen(
     val backgroundColor = if (isDarkTheme) Color.Black else Color.White
     val contentColor = if (isDarkTheme) Color.White else Color.Black
     val pageColorFilter = if (isDarkTheme) DARK_THEME_INVERT_COLOR_FILTER else null
+
+    ReadingTimeTracker()
 
     val handleBack = {
         viewModel.saveProgressImmediately()

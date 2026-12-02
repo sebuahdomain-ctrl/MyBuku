@@ -18,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EpubProgressEntity::class,
         EpubBookmarkEntity::class,
         BookStatusEntity::class,
+        ReadingTimeEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 @TypeConverters(BookTypeConverter::class, BookStatusConverter::class)
@@ -31,6 +32,8 @@ abstract class MyBukuDatabase : RoomDatabase() {
     abstract fun epubProgressDao(): EpubProgressDao
     abstract fun epubBookmarkDao(): EpubBookmarkDao
     abstract fun bookStatusDao(): BookStatusDao
+    abstract fun readingTimeDao(): ReadingTimeDao
+    abstract fun backupDao(): BackupDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -165,6 +168,20 @@ abstract class MyBukuDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reading_time` (
+                        `date` TEXT NOT NULL,
+                        `seconds` INTEGER NOT NULL,
+                        PRIMARY KEY(`date`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var instance: MyBukuDatabase? = null
 
@@ -175,7 +192,7 @@ abstract class MyBukuDatabase : RoomDatabase() {
                     MyBukuDatabase::class.java,
                     "mybuku.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { db ->
                         instance = db

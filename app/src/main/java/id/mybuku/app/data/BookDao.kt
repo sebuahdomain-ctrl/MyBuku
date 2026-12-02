@@ -29,4 +29,8 @@ interface BookDao {
 
     @Query("UPDATE books SET isMissing = 0, displayName = :displayName WHERE uri = :uri")
     suspend fun markPresent(uri: String, displayName: String)
+
+    /** Points a book to a new file address (used to reconnect imported books). Ignored if the address is already taken. */
+    @Query("UPDATE OR IGNORE books SET uri = :newUri, isMissing = 0 WHERE id = :bookId")
+    suspend fun relinkBook(bookId: Long, newUri: String)
 }
