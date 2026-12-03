@@ -11,6 +11,7 @@ import id.mybuku.app.data.BookStatus
 import id.mybuku.app.data.BookStatusEntity
 import id.mybuku.app.data.BookmarkEntity
 import id.mybuku.app.data.EpubBookmarkEntity
+import id.mybuku.app.data.EpubHighlightEntity
 import id.mybuku.app.data.EpubProgressEntity
 import id.mybuku.app.data.MyBukuDatabase
 import id.mybuku.app.data.ReadingProgressEntity
@@ -71,6 +72,7 @@ class BackupRepository(
                 backupDao.deleteAllEpubProgress()
                 backupDao.deleteAllPdfBookmarks()
                 backupDao.deleteAllEpubBookmarks()
+                backupDao.deleteAllEpubHighlights()
                 backupDao.deleteAllStatuses()
                 backupDao.deleteAllZoom()
                 backupDao.deleteAllReadingTime()
@@ -116,6 +118,7 @@ private class InsertSink(
     private val epubProgress = ArrayList<EpubProgressEntity>()
     private val pdfBookmarks = ArrayList<BookmarkEntity>()
     private val epubBookmarks = ArrayList<EpubBookmarkEntity>()
+    private val epubHighlights = ArrayList<EpubHighlightEntity>()
     private val readingTime = ArrayList<ReadingTimeEntity>()
     private var pending = 0
 
@@ -145,6 +148,11 @@ private class InsertSink(
         countAndFlush()
     }
 
+    override suspend fun onEpubHighlight(item: EpubHighlightEntity) {
+        epubHighlights.add(item)
+        countAndFlush()
+    }
+
     override suspend fun onReadingTime(item: ReadingTimeEntity) {
         readingTime.add(item)
         countAndFlush()
@@ -166,6 +174,7 @@ private class InsertSink(
         if (epubProgress.isNotEmpty()) dao.insertEpubProgress(epubProgress.toList())
         if (pdfBookmarks.isNotEmpty()) dao.insertPdfBookmarks(pdfBookmarks.toList())
         if (epubBookmarks.isNotEmpty()) dao.insertEpubBookmarks(epubBookmarks.toList())
+        if (epubHighlights.isNotEmpty()) dao.insertEpubHighlights(epubHighlights.toList())
         if (readingTime.isNotEmpty()) dao.insertReadingTime(readingTime.toList())
         books.clear()
         statuses.clear()
@@ -173,6 +182,7 @@ private class InsertSink(
         epubProgress.clear()
         pdfBookmarks.clear()
         epubBookmarks.clear()
+        epubHighlights.clear()
         readingTime.clear()
         pending = 0
     }

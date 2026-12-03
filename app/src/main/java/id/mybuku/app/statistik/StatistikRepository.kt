@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import java.time.LocalDate
+import java.time.YearMonth
 
 private class BooksPart(
     val books: List<BookEntity>,
@@ -27,7 +28,10 @@ class StatistikRepository(
     private val readingProgressRepository: ReadingProgressRepository,
     private val epubProgressRepository: EpubProgressRepository,
 ) {
-    fun observeStatistik(today: LocalDate): Flow<StatistikUiState> {
+    fun observeStatistik(
+        today: LocalDate,
+        selectedMonth: YearMonth,
+    ): Flow<StatistikUiState> {
         val booksPart = combine(
             bookDao.observeBooks(),
             bookStatusDao.observeAllStatuses(),
@@ -54,6 +58,11 @@ class StatistikRepository(
                 finishedBookCount = part.finishedBookCount,
                 streakDays = ReadingTimeCalculator.streak(secondsByDate, today),
                 lastSevenDays = ReadingTimeCalculator.lastSevenDays(secondsByDate, today),
+                monthly = MonthlyStatistikCalculator.calculate(
+                    secondsByDate = secondsByDate,
+                    requestedMonth = selectedMonth,
+                    today = today,
+                ),
                 bookProgress = part.books.map { book ->
                     BookProgressItem(
                         bookId = book.id,

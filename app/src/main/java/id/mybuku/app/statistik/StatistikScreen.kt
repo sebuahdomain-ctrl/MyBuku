@@ -103,6 +103,21 @@ fun StatistikScreen(
             SevenDayChart(days = uiState.lastSevenDays)
         }
 
+        val monthly = uiState.monthly
+        if (monthly != null) {
+            item {
+                HorizontalDivider()
+            }
+
+            item {
+                MonthlyStatistikSection(
+                    monthly = monthly,
+                    onPreviousMonth = { viewModel.showPreviousMonth() },
+                    onNextMonth = { viewModel.showNextMonth() },
+                )
+            }
+        }
+
         item {
             HorizontalDivider()
         }

@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EpubBookmarkEntity::class,
         BookStatusEntity::class,
         ReadingTimeEntity::class,
+        EpubHighlightEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 @TypeConverters(BookTypeConverter::class, BookStatusConverter::class)
@@ -33,6 +34,7 @@ abstract class MyBukuDatabase : RoomDatabase() {
     abstract fun epubBookmarkDao(): EpubBookmarkDao
     abstract fun bookStatusDao(): BookStatusDao
     abstract fun readingTimeDao(): ReadingTimeDao
+    abstract fun epubHighlightDao(): EpubHighlightDao
     abstract fun backupDao(): BackupDao
 
     companion object {
@@ -182,6 +184,30 @@ abstract class MyBukuDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `epub_highlights` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `bookId` INTEGER NOT NULL,
+                        `chapterIndex` INTEGER NOT NULL,
+                        `startOffset` INTEGER NOT NULL,
+                        `selectedText` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_epub_highlights_bookId_chapterIndex_startOffset`
+                    ON `epub_highlights` (`bookId`, `chapterIndex`, `startOffset`)
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var instance: MyBukuDatabase? = null
 
@@ -192,7 +218,15 @@ abstract class MyBukuDatabase : RoomDatabase() {
                     MyBukuDatabase::class.java,
                     "mybuku.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                    )
                     .build()
                     .also { db ->
                         instance = db

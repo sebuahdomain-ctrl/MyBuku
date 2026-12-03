@@ -26,6 +26,9 @@ interface BackupDao {
     @Query("SELECT * FROM epub_bookmarks WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
     suspend fun getEpubBookmarksPage(afterId: Long, limit: Int): List<EpubBookmarkEntity>
 
+    @Query("SELECT * FROM epub_highlights WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getEpubHighlightsPage(afterId: Long, limit: Int): List<EpubHighlightEntity>
+
     @Query("SELECT * FROM reading_time WHERE `date` > :afterDate ORDER BY `date` ASC LIMIT :limit")
     suspend fun getReadingTimePage(afterDate: String, limit: Int): List<ReadingTimeEntity>
 
@@ -40,6 +43,9 @@ interface BackupDao {
 
     @Query("DELETE FROM epub_bookmarks")
     suspend fun deleteAllEpubBookmarks()
+
+    @Query("DELETE FROM epub_highlights")
+    suspend fun deleteAllEpubHighlights()
 
     @Query("DELETE FROM book_status")
     suspend fun deleteAllStatuses()
@@ -70,6 +76,9 @@ interface BackupDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEpubBookmarks(items: List<EpubBookmarkEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertEpubHighlights(items: List<EpubHighlightEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReadingTime(items: List<ReadingTimeEntity>)

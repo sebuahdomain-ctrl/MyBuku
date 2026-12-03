@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.mybuku.app.data.MyBukuDatabase
+import id.mybuku.app.pengaturan.KeepScreenOnPreferences
+import id.mybuku.app.pengaturan.KeepScreenOnRepository
 import id.mybuku.app.pengaturan.ReaderThemePreferences
 import id.mybuku.app.pengaturan.ReaderThemeRepository
 import id.mybuku.app.progres.ReadingProgressRepository
@@ -29,6 +31,7 @@ class PdfReaderViewModel(
     private val pdfZoomRepository: PdfZoomRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val readerThemeRepository: ReaderThemeRepository,
+    private val keepScreenOnRepository: KeepScreenOnRepository,
     private val bookStatusRepository: BookStatusRepository,
 ) : ViewModel() {
 
@@ -55,6 +58,11 @@ class PdfReaderViewModel(
                 _uiState.update { current -> current.copy(readerTheme = theme) }
             }
         }
+        viewModelScope.launch {
+            keepScreenOnRepository.observeKeepScreenOn().collect { keepScreenOn ->
+                _uiState.update { current -> current.copy(keepScreenOn = keepScreenOn) }
+            }
+        }
     }
 
     fun openBook(
@@ -78,13 +86,20 @@ class PdfReaderViewModel(
             PdfReaderUiState(
                 isLoading = true,
                 readerTheme = current.readerTheme,
+                keepScreenOn = current.keepScreenOn,
             )
         }
 
         openJob = viewModelScope.launch {
             closeJob?.join()
             val savedTheme = readerThemeRepository.getTheme()
-            _uiState.update { current -> current.copy(readerTheme = savedTheme) }
+            val savedKeepScreenOn = keepScreenOnRepository.isKeepScreenOn()
+            _uiState.update { current ->
+                current.copy(
+                    readerTheme = savedTheme,
+                    keepScreenOn = savedKeepScreenOn,
+                )
+            }
 
             when (val result = pdfDocumentController.open(uriString)) {
                 is OpenPdfResult.Success -> {
@@ -206,6 +221,13 @@ class PdfReaderViewModel(
         }
     }
 
+    fun setKeepScreenOn(enabled: Boolean) {
+        _uiState.update { current -> current.copy(keepScreenOn = enabled) }
+        viewModelScope.launch {
+            keepScreenOnRepository.setKeepScreenOn(enabled)
+        }
+    }
+
     fun onZoomScaleChanged(zoomScale: Float) {
         activeZoomScale = PdfZoomController.clampZoom(zoomScale)
     }
@@ -292,6 +314,7 @@ class PdfReaderViewModel(
             PdfReaderUiState(
                 isLoading = true,
                 readerTheme = current.readerTheme,
+                keepScreenOn = current.keepScreenOn,
             )
         }
         closeJob = viewModelScope.launch {
@@ -380,6 +403,9 @@ class PdfReaderViewModel(
                         ),
                         readerThemeRepository = ReaderThemeRepository(
                             preferences = ReaderThemePreferences(appContext),
+                        ),
+                        keepScreenOnRepository = KeepScreenOnRepository(
+                            preferences = KeepScreenOnPreferences(appContext),
                         ),
                         bookStatusRepository = BookStatusRepository(
                             bookStatusDao = database.bookStatusDao(),

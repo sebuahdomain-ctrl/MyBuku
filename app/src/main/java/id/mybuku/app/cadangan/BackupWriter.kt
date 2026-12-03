@@ -118,6 +118,25 @@ internal class BackupWriter(
             }
             w.endArray()
 
+            w.name(BackupFormat.KEY_EPUB_HIGHLIGHTS).beginArray()
+            var afterEpubHighlight = Long.MIN_VALUE
+            while (true) {
+                val page = backupDao.getEpubHighlightsPage(afterEpubHighlight, BackupFormat.PAGE_SIZE)
+                if (page.isEmpty()) break
+                for (item in page) {
+                    w.beginObject()
+                    w.name(BackupFormat.REF_BOOK_ID).value(item.bookId)
+                    w.name(BackupFormat.EPUB_CHAPTER).value(item.chapterIndex.toLong())
+                    w.name(BackupFormat.HIGHLIGHT_START_OFFSET).value(item.startOffset.toLong())
+                    w.name(BackupFormat.HIGHLIGHT_TEXT).value(item.selectedText)
+                    w.name(BackupFormat.CREATED_AT).value(item.createdAt)
+                    w.endObject()
+                }
+                afterEpubHighlight = page.last().id
+                if (page.size < BackupFormat.PAGE_SIZE) break
+            }
+            w.endArray()
+
             w.name(BackupFormat.KEY_READING_TIME).beginArray()
             var afterDate = ""
             while (true) {

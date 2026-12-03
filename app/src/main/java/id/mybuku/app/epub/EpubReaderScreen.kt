@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.mybuku.app.cari.EpubSearchDialog
+import id.mybuku.app.highlight.DeleteHighlightDialog
+import id.mybuku.app.highlight.HighlightListDialog
+import id.mybuku.app.highlight.HighlightSelectionBar
+import id.mybuku.app.pengaturan.KeepScreenOnEffect
+import id.mybuku.app.pengaturan.KeepScreenOnOption
 import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.statistik.ReadingTimeTracker
 import kotlin.math.roundToInt
@@ -59,12 +66,16 @@ fun EpubReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showBookmarkList by rememberSaveable(bookId) { mutableStateOf(false) }
+    var showHighlightList by rememberSaveable(bookId) { mutableStateOf(false) }
+    var showSearchDialog by rememberSaveable(bookId) { mutableStateOf(false) }
+    var activeWebView by remember(bookId) { mutableStateOf<EpubWebView?>(null) }
 
     val isDarkTheme = uiState.readerTheme == ReaderTheme.DARK
     val backgroundColor = if (isDarkTheme) Color.Black else Color.White
     val contentColor = if (isDarkTheme) Color.White else Color.Black
 
     ReadingTimeTracker()
+    KeepScreenOnEffect(enabled = uiState.keepScreenOn)
 
     val handleBack = {
         viewModel.saveProgressImmediately()
@@ -214,15 +225,46 @@ fun EpubReaderScreen(
                             }
 
                             TextButton(
+                                onClick = { showHighlightList = true },
+                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                modifier = Modifier.testTag("tombol-daftar-highlight"),
+                            ) {
+                                Text(text = "Daftar highlight")
+                            }
+
+                            TextButton(
+                                onClick = { showSearchDialog = true },
+                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                modifier = Modifier.testTag("tombol-cari"),
+                            ) {
+                                Text(text = "Cari")
+                            }
+
+                            TextButton(
                                 onClick = { viewModel.toggleTheme() },
                                 colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
                                 modifier = Modifier.testTag("tombol-ganti-tema"),
                             ) {
                                 Text(text = "Ganti tema")
                             }
+
+                            KeepScreenOnOption(
+                                enabled = uiState.keepScreenOn,
+                                contentColor = contentColor,
+                                backgroundColor = backgroundColor,
+                                onToggle = { enabled -> viewModel.setKeepScreenOn(enabled) },
+                            )
                         }
 
                         HorizontalDivider()
+
+                        if (uiState.hasTextSelection) {
+                            HighlightSelectionBar(
+                                selectedPreviewText = uiState.selectedPreviewText,
+                                contentColor = contentColor,
+                                onCreateHighlight = { activeWebView?.captureCurrentSelection() },
+                            )
+                        }
 
                         Box(
                             modifier = Modifier
@@ -241,14 +283,34 @@ fun EpubReaderScreen(
                                             onScrollFractionChanged = { fraction ->
                                                 viewModel.onScrollFractionChanged(fraction)
                                             }
+                                            onSelectionStateChanged = { hasSelection, previewText ->
+                                                viewModel.onTextSelectionChanged(hasSelection, previewText)
+                                            }
+                                            onHighlightClicked = { highlightId ->
+                                                viewModel.onHighlightClicked(highlightId)
+                                            }
+                                            onHighlightCaptured = { startOffset, selectedText ->
+                                                viewModel.addHighlight(startOffset, selectedText)
+                                            }
                                             resourceProvider = { path ->
                                                 viewModel.documentController.openResourceStream(path)
                                             }
+                                            activeWebView = this
                                         }
                                     },
                                     update = { webView ->
+                                        activeWebView = webView
                                         webView.onScrollFractionChanged = { fraction ->
                                             viewModel.onScrollFractionChanged(fraction)
+                                        }
+                                        webView.onSelectionStateChanged = { hasSelection, previewText ->
+                                            viewModel.onTextSelectionChanged(hasSelection, previewText)
+                                        }
+                                        webView.onHighlightClicked = { highlightId ->
+                                            viewModel.onHighlightClicked(highlightId)
+                                        }
+                                        webView.onHighlightCaptured = { startOffset, selectedText ->
+                                            viewModel.addHighlight(startOffset, selectedText)
                                         }
                                         webView.resourceProvider = { path ->
                                             viewModel.documentController.openResourceStream(path)
@@ -261,9 +323,18 @@ fun EpubReaderScreen(
                                             targetScrollFraction = uiState.targetScrollFraction,
                                             fontSizePercent = uiState.fontSizePercent,
                                             theme = uiState.readerTheme,
+                                            chapterHighlights = uiState.currentChapterHighlights,
+                                            highlightScrollRequestId = uiState.highlightScrollRequestId,
+                                            targetHighlightId = uiState.targetHighlightId,
+                                            searchHitRequestId = uiState.searchHitRequestId,
+                                            searchHitOccurrence = uiState.searchHitOccurrence,
+                                            searchHitQuery = uiState.searchHitQuery,
                                         )
                                     },
                                     onRelease = { webView ->
+                                        if (activeWebView === webView) {
+                                            activeWebView = null
+                                        }
                                         webView.releaseResources()
                                     },
                                     modifier = Modifier
@@ -295,6 +366,47 @@ fun EpubReaderScreen(
                                     viewModel.deleteBookmark(bookmarkId)
                                 },
                                 onDismiss = { showBookmarkList = false },
+                            )
+                        }
+
+                        if (showHighlightList) {
+                            HighlightListDialog(
+                                highlights = uiState.highlights,
+                                backgroundColor = backgroundColor,
+                                contentColor = contentColor,
+                                onSelectHighlight = { highlight ->
+                                    showHighlightList = false
+                                    viewModel.jumpToHighlight(highlight)
+                                },
+                                onDismiss = { showHighlightList = false },
+                            )
+                        }
+
+                        if (showSearchDialog) {
+                            EpubSearchDialog(
+                                searchState = uiState.searchState,
+                                backgroundColor = backgroundColor,
+                                contentColor = contentColor,
+                                onQueryChange = { query -> viewModel.onSearchQueryChanged(query) },
+                                onSubmitSearch = { viewModel.submitSearch() },
+                                onSelectResult = { result ->
+                                    showSearchDialog = false
+                                    viewModel.jumpToSearchResult(result)
+                                },
+                                onDismiss = { showSearchDialog = false },
+                            )
+                        }
+
+                        val clickedHighlight = uiState.clickedHighlight
+                        if (clickedHighlight != null) {
+                            DeleteHighlightDialog(
+                                highlight = clickedHighlight,
+                                backgroundColor = backgroundColor,
+                                contentColor = contentColor,
+                                onDeleteHighlight = { highlightId ->
+                                    viewModel.deleteHighlight(highlightId)
+                                },
+                                onDismiss = { viewModel.dismissClickedHighlight() },
                             )
                         }
                     }

@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.mybuku.app.pengaturan.KeepScreenOnEffect
+import id.mybuku.app.pengaturan.KeepScreenOnOption
 import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.statistik.ReadingTimeTracker
 import id.mybuku.app.tanda.BookmarkItem
@@ -110,6 +112,7 @@ fun PdfReaderScreen(
     val pageColorFilter = if (isDarkTheme) DARK_THEME_INVERT_COLOR_FILTER else null
 
     ReadingTimeTracker()
+    KeepScreenOnEffect(enabled = uiState.keepScreenOn)
 
     val handleBack = {
         viewModel.saveProgressImmediately()
@@ -262,6 +265,13 @@ fun PdfReaderScreen(
                                 ) {
                                     Text(text = "Ganti tema")
                                 }
+
+                                KeepScreenOnOption(
+                                    enabled = uiState.keepScreenOn,
+                                    contentColor = contentColor,
+                                    backgroundColor = backgroundColor,
+                                    onToggle = { enabled -> viewModel.setKeepScreenOn(enabled) },
+                                )
                             }
 
                             BoxWithConstraints(

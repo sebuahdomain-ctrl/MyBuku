@@ -5,7 +5,7 @@ internal object BackupFormat {
     const val APP_NAME = "MyBuku"
 
     /** Bump when the file layout changes. Older app versions refuse files with a higher number. */
-    const val CURRENT_VERSION = 1
+    const val CURRENT_VERSION = 2
 
     const val PAGE_SIZE = 500
 
@@ -17,6 +17,7 @@ internal object BackupFormat {
     const val KEY_EPUB_PROGRESS = "progresEpub"
     const val KEY_PDF_BOOKMARKS = "tandaPdf"
     const val KEY_EPUB_BOOKMARKS = "tandaEpub"
+    const val KEY_EPUB_HIGHLIGHTS = "highlightEpub"
     const val KEY_READING_TIME = "waktuBaca"
 
     const val BOOK_ID = "id"
@@ -35,6 +36,8 @@ internal object BackupFormat {
     const val EPUB_CHAPTER = "bab"
     const val EPUB_TOTAL_CHAPTERS = "totalBab"
     const val EPUB_SCROLL = "posisiGulir"
+    const val HIGHLIGHT_START_OFFSET = "posisiTeks"
+    const val HIGHLIGHT_TEXT = "teks"
     const val TIME_DATE = "tanggal"
     const val TIME_SECONDS = "detik"
 }

@@ -4,9 +4,16 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import id.mybuku.app.cari.EpubSearchResult
+import id.mybuku.app.cari.EpubSearchUiState
+import id.mybuku.app.cari.EpubTextSearchEngine
 import id.mybuku.app.data.MyBukuDatabase
+import id.mybuku.app.highlight.EpubHighlightItem
+import id.mybuku.app.highlight.EpubHighlightRepository
 import id.mybuku.app.pengaturan.EpubFontSizePreferences
 import id.mybuku.app.pengaturan.EpubFontSizeRepository
+import id.mybuku.app.pengaturan.KeepScreenOnPreferences
+import id.mybuku.app.pengaturan.KeepScreenOnRepository
 import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.pengaturan.ReaderThemePreferences
 import id.mybuku.app.pengaturan.ReaderThemeRepository
@@ -27,8 +34,10 @@ class EpubReaderViewModel(
     val documentController: EpubDocumentController,
     private val epubProgressRepository: EpubProgressRepository,
     private val epubBookmarkRepository: EpubBookmarkRepository,
+    private val epubHighlightRepository: EpubHighlightRepository,
     private val epubFontSizeRepository: EpubFontSizeRepository,
     private val readerThemeRepository: ReaderThemeRepository,
+    private val keepScreenOnRepository: KeepScreenOnRepository,
     private val bookStatusRepository: BookStatusRepository,
 ) : ViewModel() {
 
@@ -39,6 +48,8 @@ class EpubReaderViewModel(
     private var chapterJob: Job? = null
     private var closeJob: Job? = null
     private var bookmarkObserveJob: Job? = null
+    private var highlightObserveJob: Job? = null
+    private var searchJob: Job? = null
     private var debounceSaveJob: Job? = null
 
     private var activeBookId: Long? = null
@@ -83,6 +94,12 @@ class EpubReaderViewModel(
                 }
             }
         }
+
+        viewModelScope.launch {
+            keepScreenOnRepository.observeKeepScreenOn().collect { keepScreenOn ->
+                _uiState.update { current -> current.copy(keepScreenOn = keepScreenOn) }
+            }
+        }
     }
 
     fun openBook(
@@ -93,6 +110,8 @@ class EpubReaderViewModel(
         openJob?.cancel()
         chapterJob?.cancel()
         bookmarkObserveJob?.cancel()
+        highlightObserveJob?.cancel()
+        searchJob?.cancel()
         debounceSaveJob?.cancel()
 
         activeBookId = null
@@ -109,6 +128,7 @@ class EpubReaderViewModel(
                 canDecreaseFontSize = current.canDecreaseFontSize,
                 canIncreaseFontSize = current.canIncreaseFontSize,
                 readerTheme = current.readerTheme,
+                keepScreenOn = current.keepScreenOn,
             )
         }
 
@@ -116,12 +136,14 @@ class EpubReaderViewModel(
             closeJob?.join()
             val savedTheme = readerThemeRepository.getTheme()
             val savedFontSize = epubFontSizeRepository.getFontSizePercent()
+            val savedKeepScreenOn = keepScreenOnRepository.isKeepScreenOn()
             _uiState.update { current ->
                 current.copy(
                     readerTheme = savedTheme,
                     fontSizePercent = savedFontSize,
                     canDecreaseFontSize = epubFontSizeRepository.canDecrease(savedFontSize),
                     canIncreaseFontSize = epubFontSizeRepository.canIncrease(savedFontSize),
+                    keepScreenOn = savedKeepScreenOn,
                 )
             }
 
@@ -159,6 +181,7 @@ class EpubReaderViewModel(
                     lastPersistedCompleted = wasAlreadyCompleted
 
                     startObservingBookmarks(bookId)
+                    startObservingHighlights(bookId)
 
                     _uiState.update { current ->
                         val bookmarked = epubBookmarkRepository.findNearbyBookmark(
@@ -309,6 +332,13 @@ class EpubReaderViewModel(
         }
     }
 
+    fun setKeepScreenOn(enabled: Boolean) {
+        _uiState.update { current -> current.copy(keepScreenOn = enabled) }
+        viewModelScope.launch {
+            keepScreenOnRepository.setKeepScreenOn(enabled)
+        }
+    }
+
     fun toggleBookmark() {
         val bookId = activeBookId ?: return
         if (activeChapterCount <= 0) return
@@ -329,11 +359,165 @@ class EpubReaderViewModel(
         }
     }
 
+    fun onTextSelectionChanged(hasSelection: Boolean, previewText: String) {
+        _uiState.update { current ->
+            current.copy(
+                hasTextSelection = hasSelection,
+                selectedPreviewText = if (hasSelection) previewText else "",
+            )
+        }
+    }
+
+    fun addHighlight(startOffset: Int, selectedText: String) {
+        val bookId = activeBookId ?: return
+        val chapterIndex = activeChapterIndex
+        if (activeChapterCount <= 0) return
+        _uiState.update { current ->
+            current.copy(hasTextSelection = false, selectedPreviewText = "")
+        }
+        viewModelScope.launch {
+            epubHighlightRepository.addHighlight(
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                startOffset = startOffset,
+                selectedText = selectedText,
+            )
+        }
+    }
+
+    fun onHighlightClicked(highlightId: Long) {
+        val found = _uiState.value.highlights.firstOrNull { it.id == highlightId } ?: return
+        _uiState.update { current -> current.copy(clickedHighlight = found) }
+    }
+
+    fun dismissClickedHighlight() {
+        _uiState.update { current -> current.copy(clickedHighlight = null) }
+    }
+
+    fun deleteHighlight(highlightId: Long) {
+        _uiState.update { current ->
+            val nextClicked = if (current.clickedHighlight?.id == highlightId) null else current.clickedHighlight
+            current.copy(clickedHighlight = nextClicked)
+        }
+        viewModelScope.launch {
+            epubHighlightRepository.deleteHighlight(highlightId)
+        }
+    }
+
+    fun jumpToHighlight(highlight: EpubHighlightItem) {
+        val totalChapters = activeChapterCount
+        if (activeBookId == null || totalChapters <= 0) return
+        val targetChapter = epubHighlightRepository.resolveTargetChapterIndex(
+            highlightChapterIndex = highlight.chapterIndex,
+            totalChapters = totalChapters,
+        )
+        if (targetChapter == activeChapterIndex) {
+            _uiState.update { current ->
+                current.copy(
+                    targetHighlightId = highlight.id,
+                    highlightScrollRequestId = current.highlightScrollRequestId + 1,
+                )
+            }
+        } else {
+            activeChapterIndex = targetChapter
+            activeScrollFraction = 0f
+            loadChapterIntoState(
+                chapterIndex = targetChapter,
+                targetScrollFraction = 0f,
+                theme = _uiState.value.readerTheme,
+                targetHighlightId = highlight.id,
+            )
+            scheduleDebouncedSave()
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        if (query.isBlank()) {
+            searchJob?.cancel()
+            _uiState.update { current ->
+                current.copy(
+                    searchState = EpubSearchUiState(query = query),
+                )
+            }
+        } else {
+            _uiState.update { current ->
+                current.copy(
+                    searchState = current.searchState.copy(query = query),
+                )
+            }
+        }
+    }
+
+    fun submitSearch() {
+        if (activeBookId == null || activeChapterCount <= 0) return
+        val query = _uiState.value.searchState.query
+        if (query.isBlank()) {
+            searchJob?.cancel()
+            _uiState.update { current ->
+                current.copy(searchState = EpubSearchUiState(query = query))
+            }
+            return
+        }
+
+        searchJob?.cancel()
+        _uiState.update { current ->
+            current.copy(
+                searchState = current.searchState.copy(
+                    isSearching = true,
+                    hasSearched = false,
+                ),
+            )
+        }
+        searchJob = viewModelScope.launch {
+            val results = EpubTextSearchEngine.searchBook(
+                documentController = documentController,
+                query = query,
+            )
+            _uiState.update { current ->
+                current.copy(
+                    searchState = current.searchState.copy(
+                        isSearching = false,
+                        hasSearched = true,
+                        results = results,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun jumpToSearchResult(result: EpubSearchResult) {
+        val totalChapters = activeChapterCount
+        if (activeBookId == null || totalChapters <= 0) return
+        val targetChapter = result.chapterIndex.coerceIn(0, totalChapters - 1)
+        if (targetChapter == activeChapterIndex) {
+            _uiState.update { current ->
+                current.copy(
+                    searchHitOccurrence = result.occurrenceInChapter,
+                    searchHitQuery = result.matchedText,
+                    searchHitRequestId = current.searchHitRequestId + 1,
+                )
+            }
+        } else {
+            activeChapterIndex = targetChapter
+            activeScrollFraction = 0f
+            loadChapterIntoState(
+                chapterIndex = targetChapter,
+                targetScrollFraction = 0f,
+                theme = _uiState.value.readerTheme,
+                searchHitOccurrence = result.occurrenceInChapter,
+                searchHitQuery = result.matchedText,
+            )
+            scheduleDebouncedSave()
+        }
+    }
+
     fun closeBook() {
         saveProgressImmediately()
         openJob?.cancel()
         chapterJob?.cancel()
         bookmarkObserveJob?.cancel()
+        highlightObserveJob?.cancel()
+        searchJob?.cancel()
         debounceSaveJob?.cancel()
 
         activeBookId = null
@@ -350,6 +534,7 @@ class EpubReaderViewModel(
                 canDecreaseFontSize = current.canDecreaseFontSize,
                 canIncreaseFontSize = current.canIncreaseFontSize,
                 readerTheme = current.readerTheme,
+                keepScreenOn = current.keepScreenOn,
             )
         }
 
@@ -388,9 +573,18 @@ class EpubReaderViewModel(
         chapterIndex: Int,
         targetScrollFraction: Float,
         theme: ReaderTheme,
+        targetHighlightId: Long? = null,
+        searchHitOccurrence: Int = 0,
+        searchHitQuery: String? = null,
     ) {
         chapterJob?.cancel()
-        _uiState.update { it.copy(isChapterLoading = true) }
+        _uiState.update {
+            it.copy(
+                isChapterLoading = true,
+                hasTextSelection = false,
+                selectedPreviewText = "",
+            )
+        }
         chapterJob = viewModelScope.launch {
             val content = documentController.loadChapterHtml(
                 chapterIndex = chapterIndex,
@@ -414,6 +608,20 @@ class EpubReaderViewModel(
                     currentChapterBaseUrl = content.baseUrl,
                     currentChapterHtml = content.html,
                     targetScrollFraction = targetScrollFraction,
+                    currentChapterHighlights = current.highlights.filter { it.chapterIndex == chapterIndex },
+                    targetHighlightId = targetHighlightId,
+                    highlightScrollRequestId = if (targetHighlightId != null) {
+                        current.highlightScrollRequestId + 1
+                    } else {
+                        current.highlightScrollRequestId
+                    },
+                    searchHitOccurrence = searchHitOccurrence,
+                    searchHitQuery = searchHitQuery,
+                    searchHitRequestId = if (!searchHitQuery.isNullOrBlank()) {
+                        current.searchHitRequestId + 1
+                    } else {
+                        current.searchHitRequestId
+                    },
                     isCurrentPositionBookmarked = isPositionBookmarked(
                         bookmarks = current.bookmarks,
                         chapterIndex = chapterIndex,
@@ -434,6 +642,23 @@ class EpubReaderViewModel(
         }
         viewModelScope.launch {
             epubFontSizeRepository.setFontSizePercent(nextPercent)
+        }
+    }
+
+    private fun startObservingHighlights(bookId: Long) {
+        highlightObserveJob?.cancel()
+        highlightObserveJob = viewModelScope.launch {
+            epubHighlightRepository.observeHighlightsForBook(
+                bookId = bookId,
+                chapterTitleProvider = { chapterIndex -> documentController.getChapterTitle(chapterIndex) },
+            ).collect { items ->
+                _uiState.update { current ->
+                    current.copy(
+                        highlights = items,
+                        currentChapterHighlights = items.filter { it.chapterIndex == current.currentChapterIndex },
+                    )
+                }
+            }
         }
     }
 
@@ -543,11 +768,17 @@ class EpubReaderViewModel(
                         epubBookmarkRepository = EpubBookmarkRepository(
                             epubBookmarkDao = database.epubBookmarkDao(),
                         ),
+                        epubHighlightRepository = EpubHighlightRepository(
+                            epubHighlightDao = database.epubHighlightDao(),
+                        ),
                         epubFontSizeRepository = EpubFontSizeRepository(
                             preferences = EpubFontSizePreferences(appContext),
                         ),
                         readerThemeRepository = ReaderThemeRepository(
                             preferences = ReaderThemePreferences(appContext),
+                        ),
+                        keepScreenOnRepository = KeepScreenOnRepository(
+                            preferences = KeepScreenOnPreferences(appContext),
                         ),
                         bookStatusRepository = BookStatusRepository(
                             bookStatusDao = database.bookStatusDao(),

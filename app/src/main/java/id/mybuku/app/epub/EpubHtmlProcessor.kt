@@ -2,7 +2,7 @@ package id.mybuku.app.epub
 
 import id.mybuku.app.pengaturan.ReaderTheme
 
-/** Sanitizes EPUB chapter HTML, disables scripts via CSP, and injects light/dark CSS. */
+/** Sanitizes EPUB chapter HTML, restricts scripts to local app bridge via CSP, and injects light/dark CSS. */
 object EpubHtmlProcessor {
 
     const val LOCAL_HOST = "epub.mybuku.local"
@@ -100,7 +100,7 @@ object EpubHtmlProcessor {
     private fun buildSecurityAndViewportMeta(): String {
         return """
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-            <meta http-equiv="Content-Security-Policy" content="default-src 'self' $LOCAL_ORIGIN; script-src 'none'; style-src 'self' $LOCAL_ORIGIN 'unsafe-inline'; img-src 'self' $LOCAL_ORIGIN data:; font-src 'self' $LOCAL_ORIGIN data:;" />
+            <meta http-equiv="Content-Security-Policy" content="default-src 'self' $LOCAL_ORIGIN; script-src 'self'; style-src 'self' $LOCAL_ORIGIN 'unsafe-inline'; img-src 'self' $LOCAL_ORIGIN data:; font-src 'self' $LOCAL_ORIGIN data:;" />
         """.trimIndent()
     }
 
@@ -133,6 +133,15 @@ object EpubHtmlProcessor {
                     background-color: transparent !important;
                     max-width: 100% !important;
                     height: auto !important;
+                }
+                mark.mybuku-highlight, mark.mybuku-highlight * {
+                    background-color: #FFEB3B !important;
+                    color: #000000 !important;
+                }
+                mark.mybuku-search-hit, mark.mybuku-search-hit *, mark.mybuku-highlight mark.mybuku-search-hit {
+                    background-color: #90CAF9 !important;
+                    color: #000000 !important;
+                    text-decoration: underline !important;
                 }
             </style>
         """.trimIndent()

@@ -15,5 +15,6 @@ data class StatistikUiState(
     val finishedBookCount: Int = 0,
     val streakDays: Int = 0,
     val lastSevenDays: List<DayReading> = emptyList(),
+    val monthly: MonthlyStatistik? = null,
     val bookProgress: List<BookProgressItem> = emptyList(),
 )

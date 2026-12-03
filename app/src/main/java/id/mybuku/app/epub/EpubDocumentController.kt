@@ -112,6 +112,34 @@ class EpubDocumentController(
         )
     }
 
+    fun getChapterTitle(chapterIndex: Int): String {
+        val chapter = synchronized(stateLock) {
+            chapters.getOrNull(chapterIndex)
+        }
+        return chapter?.title ?: "Bab ${chapterIndex + 1}"
+    }
+
+    fun getChapterSnapshot(): List<EpubChapterEntry> {
+        return synchronized(stateLock) {
+            chapters.toList()
+        }
+    }
+
+    suspend fun loadChapterRawHtml(chapterIndex: Int): String? = withContext(Dispatchers.IO) {
+        val archive: EpubZipArchive
+        val chapter: EpubChapterEntry
+        synchronized(stateLock) {
+            archive = activeArchive ?: return@withContext null
+            chapter = chapters.getOrNull(chapterIndex) ?: return@withContext null
+        }
+        val bytes = try {
+            archive.readEntryBytes(chapter.zipPath, maxBytes = MAX_CHAPTER_BYTES)
+        } catch (_: EpubOpenException) {
+            null
+        } ?: return@withContext null
+        decodeHtmlBytes(bytes)
+    }
+
     suspend fun close() = withContext(Dispatchers.IO) {
         closeInternal()
     }

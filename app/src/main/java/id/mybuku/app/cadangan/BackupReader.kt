@@ -7,6 +7,7 @@ import id.mybuku.app.data.BookStatus
 import id.mybuku.app.data.BookType
 import id.mybuku.app.data.BookmarkEntity
 import id.mybuku.app.data.EpubBookmarkEntity
+import id.mybuku.app.data.EpubHighlightEntity
 import id.mybuku.app.data.EpubProgressEntity
 import id.mybuku.app.data.ReadingProgressEntity
 import id.mybuku.app.data.ReadingTimeEntity
@@ -22,6 +23,7 @@ internal interface BackupSink {
     suspend fun onEpubProgress(item: EpubProgressEntity)
     suspend fun onPdfBookmark(item: BookmarkEntity)
     suspend fun onEpubBookmark(item: EpubBookmarkEntity)
+    suspend fun onEpubHighlight(item: EpubHighlightEntity)
     suspend fun onReadingTime(item: ReadingTimeEntity)
     suspend fun onEnd()
 }
@@ -33,6 +35,7 @@ internal object ValidateOnlySink : BackupSink {
     override suspend fun onEpubProgress(item: EpubProgressEntity) = Unit
     override suspend fun onPdfBookmark(item: BookmarkEntity) = Unit
     override suspend fun onEpubBookmark(item: EpubBookmarkEntity) = Unit
+    override suspend fun onEpubHighlight(item: EpubHighlightEntity) = Unit
     override suspend fun onReadingTime(item: ReadingTimeEntity) = Unit
     override suspend fun onEnd() = Unit
 }
@@ -87,6 +90,7 @@ internal class BackupReader {
                 BackupFormat.KEY_EPUB_PROGRESS,
                 BackupFormat.KEY_PDF_BOOKMARKS,
                 BackupFormat.KEY_EPUB_BOOKMARKS,
+                BackupFormat.KEY_EPUB_HIGHLIGHTS,
                 BackupFormat.KEY_READING_TIME,
                 -> {
                     requireHeader(appName, version)
@@ -123,6 +127,7 @@ internal class BackupReader {
                 BackupFormat.KEY_EPUB_PROGRESS -> readEpubProgress(reader, sink)
                 BackupFormat.KEY_PDF_BOOKMARKS -> readPdfBookmark(reader, sink)
                 BackupFormat.KEY_EPUB_BOOKMARKS -> readEpubBookmark(reader, sink)
+                BackupFormat.KEY_EPUB_HIGHLIGHTS -> readEpubHighlight(reader, sink)
                 BackupFormat.KEY_READING_TIME -> readReadingTime(reader, sink)
             }
         }
@@ -278,6 +283,50 @@ internal class BackupReader {
                 bookId = bookId,
                 chapterIndex = chapter,
                 scrollFraction = scroll,
+                createdAt = createdAt,
+            ),
+        )
+    }
+
+    private suspend fun readEpubHighlight(reader: JsonReader, sink: BackupSink) {
+        var bookId: Long? = null
+        var chapter: Int? = null
+        var startOffset: Int? = null
+        var selectedText: String? = null
+        var createdAt: Long? = null
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                BackupFormat.REF_BOOK_ID -> bookId = reader.nextLong()
+                BackupFormat.EPUB_CHAPTER -> chapter = reader.nextInt()
+                BackupFormat.HIGHLIGHT_START_OFFSET -> startOffset = reader.nextInt()
+                BackupFormat.HIGHLIGHT_TEXT -> selectedText = reader.nextString()
+                BackupFormat.CREATED_AT -> createdAt = reader.nextLong()
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+
+        if (
+            bookId == null ||
+            chapter == null ||
+            chapter < 0 ||
+            startOffset == null ||
+            startOffset < 0 ||
+            selectedText.isNullOrBlank() ||
+            createdAt == null
+        ) {
+            throw BackupException.invalid()
+        }
+        requireKnownBook(bookId)
+        sink.onEpubHighlight(
+            EpubHighlightEntity(
+                id = 0,
+                bookId = bookId,
+                chapterIndex = chapter,
+                startOffset = startOffset,
+                selectedText = selectedText,
                 createdAt = createdAt,
             ),
         )
