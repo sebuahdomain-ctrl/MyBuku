@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -476,12 +477,15 @@ private fun RakTabBar(
     val scrollState = rememberScrollState()
     val positions = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val lastIndex = RakTab.entries.size - 1
+    val padPx = with(density) { 20.dp.toPx() }
+    var viewportPx by remember { mutableStateOf(0) }
 
-    LaunchedEffect(pagerState.currentPage, positions.size) {
+    // Keep the selected tab centered when the tab row is wider than the screen.
+    LaunchedEffect(pagerState.currentPage, positions.size, viewportPx) {
         val target = positions[pagerState.currentPage]
-        if (target != null) {
-            val margin = with(density) { 20.dp.toPx() }
-            scrollState.animateScrollTo((target.first - margin).toInt().coerceAtLeast(0))
+        if (target != null && viewportPx > 0) {
+            val center = target.first + padPx + target.second / 2f
+            scrollState.animateScrollTo((center - viewportPx / 2f).toInt().coerceAtLeast(0))
         }
     }
 
@@ -489,6 +493,7 @@ private fun RakTabBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)
+            .onSizeChanged { viewportPx = it.width }
             .drawBehind {
                 drawLine(
                     color = c.line,
@@ -536,7 +541,7 @@ private fun RakTabBar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .offset { IntOffset(x.roundToInt(), 0) }
+                        .offset { IntOffset((x + padPx).roundToInt(), 0) }
                         .width(with(density) { w.toDp() })
                         .height(2.dp)
                         .clip(RoundedCornerShape(2.dp))
