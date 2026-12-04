@@ -23,4 +23,7 @@ interface BookmarkDao {
 
     @Query("DELETE FROM bookmarks WHERE id = :bookmarkId")
     suspend fun deleteById(bookmarkId: Long)
+
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
+    fun observeAllBookmarks(): Flow<List<BookmarkEntity>>
 }

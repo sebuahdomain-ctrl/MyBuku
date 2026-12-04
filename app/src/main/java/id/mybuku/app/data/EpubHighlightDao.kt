@@ -23,4 +23,7 @@ interface EpubHighlightDao {
 
     @Query("DELETE FROM epub_highlights WHERE id = :highlightId")
     suspend fun deleteById(highlightId: Long)
+
+    @Query("SELECT * FROM epub_highlights ORDER BY createdAt DESC")
+    fun observeAllHighlights(): Flow<List<EpubHighlightEntity>>
 }

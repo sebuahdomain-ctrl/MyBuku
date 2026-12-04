@@ -23,4 +23,7 @@ interface EpubBookmarkDao {
 
     @Query("DELETE FROM epub_bookmarks WHERE id = :bookmarkId")
     suspend fun deleteById(bookmarkId: Long)
+
+    @Query("SELECT * FROM epub_bookmarks ORDER BY createdAt DESC")
+    fun observeAllBookmarks(): Flow<List<EpubBookmarkEntity>>
 }
