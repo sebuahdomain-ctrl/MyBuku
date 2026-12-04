@@ -3,7 +3,10 @@ package id.mybuku.app.rak
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import id.mybuku.app.R
 
 /** Colors of the Rak screen (palettes Gambut Terang and Gambut Pekat from the rak_v3 mockup). */
 @Immutable
@@ -66,10 +69,11 @@ val RakDarkColors = RakColors(
 
 val LocalRakColors = staticCompositionLocalOf { RakLightColors }
 
-// The mockup uses Newsreader (titles) and IBM Plex Mono (small labels). The font files are not
-// bundled yet, so system serif and monospace are used. To switch, add the fonts to res/font
-// and replace these two lines with FontFamily(Font(R.font.newsreader_medium)) and so on.
-val RakSerif: FontFamily = FontFamily.Serif
+// Titles use Newsreader Medium (bundled in res/font, Latin letters). Letters outside that set,
+// such as Arabic, fall back to the system font automatically.
+// Small labels should use IBM Plex Mono like the mockup, but that font file is not bundled yet,
+// so system monospace is used. To switch: add the file to res/font and change RakMono.
+val RakSerif: FontFamily = FontFamily(Font(R.font.newsreader_medium, FontWeight.Medium))
 val RakMono: FontFamily = FontFamily.Monospace
 
 val CoverTextColor = Color(0xFFF4E6D3)

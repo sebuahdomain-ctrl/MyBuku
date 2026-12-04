@@ -1,10 +1,12 @@
 package id.mybuku.app.rak
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +42,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -91,7 +95,7 @@ fun animatedFraction(percent: Int): Float {
     return fraction
 }
 
-/** Plain cover with a big letter, spine effect, and an optional thin progress bar. */
+/** Cover with the book's own picture (or a plain color with a big letter), spine effect, and an optional thin progress bar. */
 @Composable
 fun BookCover(
     title: String,
@@ -100,6 +104,7 @@ fun BookCover(
     letterSize: TextUnit,
     cornerRadius: Dp,
     modifier: Modifier = Modifier,
+    cover: Bitmap? = null,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     Box(
@@ -109,14 +114,24 @@ fun BookCover(
             .background(coverColorFor(title)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = coverLetter(title),
-            color = CoverTextColor,
-            fontFamily = RakSerif,
-            fontWeight = FontWeight.Medium,
-            fontSize = letterSize,
-            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f), 3f)),
-        )
+        if (cover != null) {
+            val picture = remember(cover) { cover.asImageBitmap() }
+            Image(
+                bitmap = picture,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else {
+            Text(
+                text = coverLetter(title),
+                color = CoverTextColor,
+                fontFamily = RakSerif,
+                fontWeight = FontWeight.Medium,
+                fontSize = letterSize,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f), 3f)),
+            )
+        }
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -242,6 +257,7 @@ fun BookCard(
     val c = LocalRakColors.current
     val title = item.book.rakTitle()
     val missing = item.book.isMissing
+    val meta = rememberBookMeta(item.book)
 
     Column(modifier = modifier) {
         BookCover(
@@ -250,6 +266,7 @@ fun BookCard(
             showProgress = item.progressPercent > 0 && !missing,
             letterSize = 44.sp,
             cornerRadius = 10.dp,
+            cover = meta?.cover,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
@@ -277,6 +294,10 @@ fun BookCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val author = meta?.author
+                if (author != null) {
+                    AuthorLine(author, Modifier.padding(top = 3.dp))
+                }
                 FlowRow(
                     modifier = Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -318,6 +339,7 @@ fun HeroCard(
     val title = item.book.rakTitle()
     val shape = RoundedCornerShape(18.dp)
     val fraction = animatedFraction(item.progressPercent)
+    val meta = rememberBookMeta(item.book)
 
     Box(
         modifier = modifier
@@ -344,6 +366,7 @@ fun HeroCard(
                 showProgress = false,
                 letterSize = 30.sp,
                 cornerRadius = 6.dp,
+                cover = meta?.cover,
                 modifier = Modifier.size(width = 64.dp, height = 96.dp),
             )
             Column(
@@ -363,9 +386,14 @@ fun HeroCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
-                    val position = item.positionLabel
-                    if (position != null) {
-                        MonoText(position, c.muted, Modifier.padding(top = 4.dp))
+                    val author = meta?.author
+                    if (author != null) {
+                        AuthorLine(author, Modifier.padding(top = 4.dp))
+                    } else {
+                        val position = item.positionLabel
+                        if (position != null) {
+                            MonoText(position, c.muted, Modifier.padding(top = 4.dp))
+                        }
                     }
                 }
                 Row(
@@ -414,6 +442,7 @@ fun MarkerRow(
     val c = LocalRakColors.current
     val title = marker.book.rakTitle()
     val shape = RoundedCornerShape(16.dp)
+    val meta = rememberBookMeta(marker.book)
 
     Row(
         modifier = modifier
@@ -431,6 +460,7 @@ fun MarkerRow(
             showProgress = false,
             letterSize = 20.sp,
             cornerRadius = 4.dp,
+            cover = meta?.cover,
             modifier = Modifier.size(width = 40.dp, height = 60.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
