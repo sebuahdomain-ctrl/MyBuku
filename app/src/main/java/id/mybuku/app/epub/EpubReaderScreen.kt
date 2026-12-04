@@ -3,7 +3,6 @@ package id.mybuku.app.epub
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +11,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
@@ -44,11 +39,14 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.mybuku.app.cari.EpubSearchDialog
 import id.mybuku.app.highlight.DeleteHighlightDialog
-import id.mybuku.app.highlight.HighlightListDialog
 import id.mybuku.app.highlight.HighlightSelectionBar
 import id.mybuku.app.pengaturan.KeepScreenOnEffect
 import id.mybuku.app.pengaturan.KeepScreenOnOption
+import id.mybuku.app.panel.BookmarkHighlightPanel
+import id.mybuku.app.panel.PanelRow
+import id.mybuku.app.panel.toPanelSnippet
 import id.mybuku.app.pengaturan.ReaderTheme
+import id.mybuku.app.posisi.EpubPositionSlider
 import id.mybuku.app.statistik.ReadingTimeTracker
 import kotlin.math.roundToInt
 
@@ -65,8 +63,7 @@ fun EpubReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showBookmarkList by rememberSaveable(bookId) { mutableStateOf(false) }
-    var showHighlightList by rememberSaveable(bookId) { mutableStateOf(false) }
+    var showBookmarkHighlightPanel by rememberSaveable(bookId) { mutableStateOf(false) }
     var showSearchDialog by rememberSaveable(bookId) { mutableStateOf(false) }
     var activeWebView by remember(bookId) { mutableStateOf<EpubWebView?>(null) }
 
@@ -217,19 +214,11 @@ fun EpubReaderScreen(
                             }
 
                             TextButton(
-                                onClick = { showBookmarkList = true },
+                                onClick = { showBookmarkHighlightPanel = true },
                                 colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-daftar-tanda-epub"),
+                                modifier = Modifier.testTag("tombol-tanda-highlight"),
                             ) {
-                                Text(text = "Daftar tanda")
-                            }
-
-                            TextButton(
-                                onClick = { showHighlightList = true },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-daftar-highlight"),
-                            ) {
-                                Text(text = "Daftar highlight")
+                                Text(text = "Tanda dan highlight")
                             }
 
                             TextButton(
@@ -353,32 +342,58 @@ fun EpubReaderScreen(
                             }
                         }
 
-                        if (showBookmarkList) {
-                            EpubBookmarkListDialog(
-                                bookmarks = uiState.bookmarks,
+                        EpubPositionSlider(
+                            positionFlow = viewModel.readingPosition,
+                            chapterCount = uiState.chapterCount,
+                            contentColor = contentColor,
+                            onJump = { sliderValue -> viewModel.jumpToReadingPosition(sliderValue) },
+                        )
+
+                        if (showBookmarkHighlightPanel) {
+                            val panelBookmarks = remember(uiState.bookmarks) {
+                                uiState.bookmarks.map { bookmark ->
+                                    val scrollPercent = (bookmark.scrollFraction * 100f).roundToInt().coerceIn(0, 100)
+                                    PanelRow(
+                                        id = bookmark.id,
+                                        title = "Bab ${bookmark.chapterIndex + 1} ($scrollPercent%)",
+                                    )
+                                }
+                            }
+                            val panelHighlights = remember(uiState.highlights) {
+                                uiState.highlights.map { highlight ->
+                                    PanelRow(
+                                        id = highlight.id,
+                                        title = highlight.chapterTitle,
+                                        subtitle = highlight.selectedText.toPanelSnippet(maxLength = 120),
+                                    )
+                                }
+                            }
+                            BookmarkHighlightPanel(
+                                bookmarks = panelBookmarks,
+                                highlights = panelHighlights,
                                 backgroundColor = backgroundColor,
                                 contentColor = contentColor,
-                                onSelectBookmark = { bookmark ->
-                                    showBookmarkList = false
-                                    viewModel.jumpToBookmark(bookmark)
+                                onSelectBookmark = { bookmarkId ->
+                                    val bookmark = uiState.bookmarks.firstOrNull { it.id == bookmarkId }
+                                    if (bookmark != null) {
+                                        showBookmarkHighlightPanel = false
+                                        viewModel.jumpToBookmark(bookmark)
+                                    }
                                 },
                                 onDeleteBookmark = { bookmarkId ->
                                     viewModel.deleteBookmark(bookmarkId)
                                 },
-                                onDismiss = { showBookmarkList = false },
-                            )
-                        }
-
-                        if (showHighlightList) {
-                            HighlightListDialog(
-                                highlights = uiState.highlights,
-                                backgroundColor = backgroundColor,
-                                contentColor = contentColor,
-                                onSelectHighlight = { highlight ->
-                                    showHighlightList = false
-                                    viewModel.jumpToHighlight(highlight)
+                                onSelectHighlight = { highlightId ->
+                                    val highlight = uiState.highlights.firstOrNull { it.id == highlightId }
+                                    if (highlight != null) {
+                                        showBookmarkHighlightPanel = false
+                                        viewModel.jumpToHighlight(highlight)
+                                    }
                                 },
-                                onDismiss = { showHighlightList = false },
+                                onDeleteHighlight = { highlightId ->
+                                    viewModel.deleteHighlight(highlightId)
+                                },
+                                onDismiss = { showBookmarkHighlightPanel = false },
                             )
                         }
 
@@ -445,76 +460,4 @@ private fun EpubTopBar(
                 .testTag("teks-nomor-bab"),
         )
     }
-}
-
-@Composable
-private fun EpubBookmarkListDialog(
-    bookmarks: List<EpubBookmarkItem>,
-    backgroundColor: Color,
-    contentColor: Color,
-    onSelectBookmark: (EpubBookmarkItem) -> Unit,
-    onDeleteBookmark: (Long) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = backgroundColor,
-        titleContentColor = contentColor,
-        textContentColor = contentColor,
-        title = {
-            Text(text = "Daftar tanda")
-        },
-        text = {
-            if (bookmarks.isEmpty()) {
-                Text(
-                    text = "Belum ada tanda halaman",
-                    modifier = Modifier.testTag("teks-belum-ada-tanda-epub"),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .testTag("daftar-tanda-epub"),
-                ) {
-                    items(
-                        items = bookmarks,
-                        key = { bookmark -> bookmark.id },
-                    ) { bookmark ->
-                        val scrollPercent = (bookmark.scrollFraction * 100f).roundToInt().coerceIn(0, 100)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectBookmark(bookmark) }
-                                .padding(vertical = 8.dp)
-                                .testTag("baris-tanda-epub"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Bab ${bookmark.chapterIndex + 1} ($scrollPercent%)",
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = { onDeleteBookmark(bookmark.id) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-hapus-tanda-epub"),
-                            ) {
-                                Text(text = "Hapus")
-                            }
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-            ) {
-                Text(text = "Tutup")
-            }
-        },
-    )
 }

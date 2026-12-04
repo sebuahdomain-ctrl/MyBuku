@@ -17,6 +17,7 @@ import id.mybuku.app.pengaturan.KeepScreenOnRepository
 import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.pengaturan.ReaderThemePreferences
 import id.mybuku.app.pengaturan.ReaderThemeRepository
+import id.mybuku.app.posisi.EpubPositionMapper
 import id.mybuku.app.status.BookStatusRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -43,6 +44,11 @@ class EpubReaderViewModel(
 
     private val _uiState = MutableStateFlow(EpubReaderUiState())
     val uiState: StateFlow<EpubReaderUiState> = _uiState.asStateFlow()
+
+    // Estimated position in the whole book (0..1) for the reading-position slider.
+    // Kept apart from uiState so scrolling does not recompose the whole reader screen.
+    private val _readingPosition = MutableStateFlow(0f)
+    val readingPosition: StateFlow<Float> = _readingPosition.asStateFlow()
 
     private var openJob: Job? = null
     private var chapterJob: Job? = null
@@ -120,6 +126,7 @@ class EpubReaderViewModel(
         activeScrollFraction = 0f
         lastPersistedProgress = null
         lastPersistedCompleted = false
+        publishReadingPosition()
 
         _uiState.update { current ->
             EpubReaderUiState(
@@ -179,6 +186,7 @@ class EpubReaderViewModel(
                     activeChapterIndex = initialPos.chapterIndex
                     activeScrollFraction = initialPos.scrollFraction
                     lastPersistedCompleted = wasAlreadyCompleted
+                    publishReadingPosition()
 
                     startObservingBookmarks(bookId)
                     startObservingHighlights(bookId)
@@ -244,32 +252,66 @@ class EpubReaderViewModel(
             bookmarkScrollFraction = bookmark.scrollFraction,
             totalChapters = totalChapters,
         )
-        if (resolved.chapterIndex == activeChapterIndex) {
-            activeScrollFraction = resolved.scrollFraction
+        moveToPosition(
+            chapterIndex = resolved.chapterIndex,
+            scrollFraction = resolved.scrollFraction,
+        )
+    }
+
+    /** Called when the finger is lifted from the reading-position slider (0..1 over the whole book). */
+    fun jumpToReadingPosition(sliderValue: Float) {
+        val totalChapters = activeChapterCount
+        if (activeBookId == null || totalChapters <= 1) return
+        val target = EpubPositionMapper.fromSliderValue(
+            sliderValue = sliderValue,
+            chapterCount = totalChapters,
+        )
+        moveToPosition(
+            chapterIndex = target.chapterIndex,
+            scrollFraction = target.scrollFraction,
+        )
+    }
+
+    private fun moveToPosition(
+        chapterIndex: Int,
+        scrollFraction: Float,
+    ) {
+        if (chapterIndex == activeChapterIndex) {
+            activeScrollFraction = scrollFraction
+            publishReadingPosition()
             _uiState.update { current ->
                 current.copy(
-                    targetScrollFraction = resolved.scrollFraction,
+                    targetScrollFraction = scrollFraction,
                     scrollRequestId = current.scrollRequestId + 1,
                     isCurrentPositionBookmarked = isPositionBookmarked(
                         bookmarks = current.bookmarks,
                         chapterIndex = activeChapterIndex,
-                        scrollFraction = resolved.scrollFraction,
+                        scrollFraction = scrollFraction,
                     ),
                 )
             }
             scheduleDebouncedSave()
         } else {
             navigateToChapter(
-                targetChapterIndex = resolved.chapterIndex,
-                targetScrollFraction = resolved.scrollFraction,
+                targetChapterIndex = chapterIndex,
+                targetScrollFraction = scrollFraction,
             )
         }
+    }
+
+    private fun publishReadingPosition() {
+        _readingPosition.value = EpubPositionMapper.toSliderValue(
+            chapterIndex = activeChapterIndex,
+            scrollFraction = activeScrollFraction,
+            chapterCount = activeChapterCount,
+        )
     }
 
     fun onScrollFractionChanged(scrollFraction: Float) {
         if (activeBookId == null || activeChapterCount <= 0) return
         val clamped = scrollFraction.coerceIn(0f, 1f)
         activeScrollFraction = clamped
+        publishReadingPosition()
 
         val currentBookmarked = isPositionBookmarked(
             bookmarks = _uiState.value.bookmarks,
@@ -421,6 +463,7 @@ class EpubReaderViewModel(
         } else {
             activeChapterIndex = targetChapter
             activeScrollFraction = 0f
+            publishReadingPosition()
             loadChapterIntoState(
                 chapterIndex = targetChapter,
                 targetScrollFraction = 0f,
@@ -500,6 +543,7 @@ class EpubReaderViewModel(
         } else {
             activeChapterIndex = targetChapter
             activeScrollFraction = 0f
+            publishReadingPosition()
             loadChapterIntoState(
                 chapterIndex = targetChapter,
                 targetScrollFraction = 0f,
@@ -526,6 +570,7 @@ class EpubReaderViewModel(
         activeScrollFraction = 0f
         lastPersistedProgress = null
         lastPersistedCompleted = false
+        publishReadingPosition()
 
         _uiState.update { current ->
             EpubReaderUiState(
@@ -561,6 +606,7 @@ class EpubReaderViewModel(
 
         activeChapterIndex = clampedChapter
         activeScrollFraction = clampedScroll
+        publishReadingPosition()
         loadChapterIntoState(
             chapterIndex = clampedChapter,
             targetScrollFraction = clampedScroll,

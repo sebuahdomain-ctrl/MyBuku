@@ -1,14 +1,10 @@
 package id.mybuku.app.highlight
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -90,75 +86,6 @@ fun DeleteHighlightDialog(
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-            ) {
-                Text(text = "Tutup")
-            }
-        },
-    )
-}
-
-/** Plain list dialog of all highlights in the open EPUB book. */
-@Composable
-fun HighlightListDialog(
-    highlights: List<EpubHighlightItem>,
-    backgroundColor: Color,
-    contentColor: Color,
-    onSelectHighlight: (EpubHighlightItem) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = backgroundColor,
-        titleContentColor = contentColor,
-        textContentColor = contentColor,
-        title = {
-            Text(text = "Daftar highlight")
-        },
-        text = {
-            if (highlights.isEmpty()) {
-                Text(
-                    text = "Belum ada highlight",
-                    modifier = Modifier.testTag("teks-belum-ada-highlight"),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .testTag("daftar-highlight"),
-                ) {
-                    items(
-                        items = highlights,
-                        key = { item -> item.id },
-                    ) { item ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectHighlight(item) }
-                                .padding(vertical = 8.dp)
-                                .testTag("baris-highlight"),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = item.chapterTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = formatSnippet(item.selectedText, maxLength = 120),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-        },
-        confirmButton = {
             TextButton(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = contentColor),

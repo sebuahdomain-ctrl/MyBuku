@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -20,18 +19,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,7 +68,9 @@ import id.mybuku.app.pengaturan.KeepScreenOnEffect
 import id.mybuku.app.pengaturan.KeepScreenOnOption
 import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.statistik.ReadingTimeTracker
-import id.mybuku.app.tanda.BookmarkItem
+import id.mybuku.app.panel.BookmarkHighlightPanel
+import id.mybuku.app.panel.PanelRow
+import id.mybuku.app.posisi.ReadingPositionSlider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -104,7 +100,7 @@ fun PdfReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
-    var showBookmarkList by rememberSaveable(bookId) { mutableStateOf(false) }
+    var showBookmarkHighlightPanel by rememberSaveable(bookId) { mutableStateOf(false) }
 
     val isDarkTheme = uiState.readerTheme == ReaderTheme.DARK
     val backgroundColor = if (isDarkTheme) Color.Black else Color.White
@@ -251,11 +247,11 @@ fun PdfReaderScreen(
                                 }
 
                                 TextButton(
-                                    onClick = { showBookmarkList = true },
+                                    onClick = { showBookmarkHighlightPanel = true },
                                     colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                    modifier = Modifier.testTag("tombol-daftar-tanda"),
+                                    modifier = Modifier.testTag("tombol-tanda-highlight"),
                                 ) {
-                                    Text(text = "Daftar tanda")
+                                    Text(text = "Tanda dan highlight")
                                 }
 
                                 TextButton(
@@ -504,23 +500,47 @@ fun PdfReaderScreen(
                                 }
                             }
 
-                            if (showBookmarkList) {
-                                BookmarkListDialog(
-                                    bookmarks = uiState.bookmarks,
+                            ReadingPositionSlider(
+                                currentValue = currentPageNumber.toFloat(),
+                                valueRange = 1f..uiState.pageCount.toFloat(),
+                                enabled = uiState.pageCount > 1,
+                                snapValue = { value -> value.roundToInt().toFloat() },
+                                dragLabel = { value -> "Halaman ${value.roundToInt()} dari ${uiState.pageCount}" },
+                                onReleased = { value -> navigateToPage(value.roundToInt() - 1) },
+                                contentColor = contentColor,
+                            )
+
+                            if (showBookmarkHighlightPanel) {
+                                val panelBookmarks = remember(uiState.bookmarks) {
+                                    uiState.bookmarks.map { bookmark ->
+                                        PanelRow(
+                                            id = bookmark.id,
+                                            title = "Halaman ${bookmark.pageNumber}",
+                                        )
+                                    }
+                                }
+                                BookmarkHighlightPanel(
+                                    bookmarks = panelBookmarks,
+                                    highlights = null,
                                     backgroundColor = backgroundColor,
                                     contentColor = contentColor,
-                                    onSelectBookmark = { bookmark ->
-                                        showBookmarkList = false
-                                        val targetIndex = viewModel.resolveBookmarkTargetPageIndex(
-                                            bookmarkPageNumber = bookmark.pageNumber,
-                                            totalPages = uiState.pageCount,
-                                        )
-                                        navigateToPage(targetIndex)
+                                    onSelectBookmark = { bookmarkId ->
+                                        val bookmark = uiState.bookmarks.firstOrNull { it.id == bookmarkId }
+                                        if (bookmark != null) {
+                                            showBookmarkHighlightPanel = false
+                                            val targetIndex = viewModel.resolveBookmarkTargetPageIndex(
+                                                bookmarkPageNumber = bookmark.pageNumber,
+                                                totalPages = uiState.pageCount,
+                                            )
+                                            navigateToPage(targetIndex)
+                                        }
                                     },
                                     onDeleteBookmark = { bookmarkId ->
                                         viewModel.deleteBookmark(bookmarkId)
                                     },
-                                    onDismiss = { showBookmarkList = false },
+                                    onSelectHighlight = {},
+                                    onDeleteHighlight = {},
+                                    onDismiss = { showBookmarkHighlightPanel = false },
                                 )
                             }
                         }
@@ -560,77 +580,6 @@ private fun ReaderTopBar(
                 .testTag("teks-nomor-halaman"),
         )
     }
-}
-
-@Composable
-private fun BookmarkListDialog(
-    bookmarks: List<BookmarkItem>,
-    backgroundColor: Color,
-    contentColor: Color,
-    onSelectBookmark: (BookmarkItem) -> Unit,
-    onDeleteBookmark: (Long) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = backgroundColor,
-        titleContentColor = contentColor,
-        textContentColor = contentColor,
-        title = {
-            Text(text = "Daftar tanda")
-        },
-        text = {
-            if (bookmarks.isEmpty()) {
-                Text(
-                    text = "Belum ada tanda halaman",
-                    modifier = Modifier.testTag("teks-belum-ada-tanda"),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .testTag("daftar-tanda"),
-                ) {
-                    items(
-                        items = bookmarks,
-                        key = { bookmark -> bookmark.id },
-                    ) { bookmark ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectBookmark(bookmark) }
-                                .padding(vertical = 8.dp)
-                                .testTag("baris-tanda"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Halaman ${bookmark.pageNumber}",
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = { onDeleteBookmark(bookmark.id) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-hapus-tanda"),
-                            ) {
-                                Text(text = "Hapus")
-                            }
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-            ) {
-                Text(text = "Tutup")
-            }
-        },
-    )
 }
 
 private const val ZOOM_RENDER_DEBOUNCE_MS = 140L
