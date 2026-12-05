@@ -37,6 +37,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.mybuku.app.baca.blockTapsBehind
+import id.mybuku.app.baca.rememberReaderBarsState
 import id.mybuku.app.cari.EpubSearchDialog
 import id.mybuku.app.highlight.DeleteHighlightDialog
 import id.mybuku.app.highlight.HighlightSelectionBar
@@ -64,6 +66,7 @@ fun EpubReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showBookmarkHighlightPanel by rememberSaveable(bookId) { mutableStateOf(false) }
+    val barsState = rememberReaderBarsState(bookId)
     var showSearchDialog by rememberSaveable(bookId) { mutableStateOf(false) }
     var activeWebView by remember(bookId) { mutableStateOf<EpubWebView?>(null) }
 
@@ -137,292 +140,326 @@ fun EpubReaderScreen(
                     uiState.chapterCount > 0 -> {
                         val currentChapterNumber = uiState.currentChapterIndex + 1
 
-                        EpubTopBar(
-                            chapterIndicatorText = "Bab $currentChapterNumber dari ${uiState.chapterCount}",
-                            contentColor = contentColor,
-                            onBack = handleBack,
-                        )
-
-                        if (uiState.bookTitle.isNotBlank()) {
-                            Text(
-                                text = uiState.bookTitle,
-                                color = contentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .testTag("teks-judul-epub"),
-                            )
-                        }
-
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            TextButton(
-                                onClick = { viewModel.goToPreviousChapter() },
-                                enabled = uiState.currentChapterIndex > 0,
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-bab-sebelumnya"),
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
                             ) {
-                                Text(text = "Bab sebelumnya")
-                            }
-
-                            TextButton(
-                                onClick = { viewModel.goToNextChapter() },
-                                enabled = uiState.currentChapterIndex < uiState.chapterCount - 1,
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-bab-berikutnya"),
-                            ) {
-                                Text(text = "Bab berikutnya")
-                            }
-
-                            TextButton(
-                                onClick = { viewModel.decreaseFontSize() },
-                                enabled = uiState.canDecreaseFontSize,
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-huruf-kecil"),
-                            ) {
-                                Text(text = "Huruf lebih kecil")
-                            }
-
-                            TextButton(
-                                onClick = { viewModel.increaseFontSize() },
-                                enabled = uiState.canIncreaseFontSize,
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-huruf-besar"),
-                            ) {
-                                Text(text = "Huruf lebih besar")
-                            }
-
-                            TextButton(
-                                onClick = { viewModel.toggleBookmark() },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-tandai-halaman-epub"),
-                            ) {
-                                Text(
-                                    text = if (uiState.isCurrentPositionBookmarked) {
-                                        "Hapus tanda"
-                                    } else {
-                                        "Tandai halaman ini"
-                                    },
-                                )
-                            }
-
-                            TextButton(
-                                onClick = { showBookmarkHighlightPanel = true },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-tanda-highlight"),
-                            ) {
-                                Text(text = "Tanda dan highlight")
-                            }
-
-                            TextButton(
-                                onClick = { showSearchDialog = true },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-cari"),
-                            ) {
-                                Text(text = "Cari")
-                            }
-
-                            TextButton(
-                                onClick = { viewModel.toggleTheme() },
-                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                modifier = Modifier.testTag("tombol-ganti-tema"),
-                            ) {
-                                Text(text = "Ganti tema")
-                            }
-
-                            KeepScreenOnOption(
-                                enabled = uiState.keepScreenOn,
-                                contentColor = contentColor,
-                                backgroundColor = backgroundColor,
-                                onToggle = { enabled -> viewModel.setKeepScreenOn(enabled) },
-                            )
-                        }
-
-                        HorizontalDivider()
-
-                        if (uiState.hasTextSelection) {
-                            HighlightSelectionBar(
-                                selectedPreviewText = uiState.selectedPreviewText,
-                                contentColor = contentColor,
-                                onCreateHighlight = { activeWebView?.captureCurrentSelection() },
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                        ) {
-                            val chapterHtml = uiState.currentChapterHtml
-                            if (chapterHtml != null) {
-                                AndroidView(
-                                    factory = { context ->
-                                        EpubWebView(context).apply {
-                                            layoutParams = ViewGroup.LayoutParams(
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                            )
-                                            onScrollFractionChanged = { fraction ->
+                                val chapterHtml = uiState.currentChapterHtml
+                                if (chapterHtml != null) {
+                                    AndroidView(
+                                        factory = { context ->
+                                            EpubWebView(context).apply {
+                                                layoutParams = ViewGroup.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                )
+                                                onScrollFractionChanged = { fraction ->
+                                                    viewModel.onScrollFractionChanged(fraction)
+                                                }
+                                                onSelectionStateChanged = { hasSelection, previewText ->
+                                                    viewModel.onTextSelectionChanged(hasSelection, previewText)
+                                                }
+                                                onHighlightClicked = { highlightId ->
+                                                    viewModel.onHighlightClicked(highlightId)
+                                                }
+                                                onHighlightCaptured = { startOffset, selectedText ->
+                                                    viewModel.addHighlight(startOffset, selectedText)
+                                                }
+                                                onCenterTap = { barsState.toggle() }
+                                                resourceProvider = { path ->
+                                                    viewModel.documentController.openResourceStream(path)
+                                                }
+                                                activeWebView = this
+                                            }
+                                        },
+                                        update = { webView ->
+                                            activeWebView = webView
+                                            webView.onScrollFractionChanged = { fraction ->
                                                 viewModel.onScrollFractionChanged(fraction)
                                             }
-                                            onSelectionStateChanged = { hasSelection, previewText ->
+                                            webView.onSelectionStateChanged = { hasSelection, previewText ->
                                                 viewModel.onTextSelectionChanged(hasSelection, previewText)
                                             }
-                                            onHighlightClicked = { highlightId ->
+                                            webView.onHighlightClicked = { highlightId ->
                                                 viewModel.onHighlightClicked(highlightId)
                                             }
-                                            onHighlightCaptured = { startOffset, selectedText ->
+                                            webView.onHighlightCaptured = { startOffset, selectedText ->
                                                 viewModel.addHighlight(startOffset, selectedText)
                                             }
-                                            resourceProvider = { path ->
+                                            webView.onCenterTap = { barsState.toggle() }
+                                            webView.resourceProvider = { path ->
                                                 viewModel.documentController.openResourceStream(path)
                                             }
-                                            activeWebView = this
-                                        }
-                                    },
-                                    update = { webView ->
-                                        activeWebView = webView
-                                        webView.onScrollFractionChanged = { fraction ->
-                                            viewModel.onScrollFractionChanged(fraction)
-                                        }
-                                        webView.onSelectionStateChanged = { hasSelection, previewText ->
-                                            viewModel.onTextSelectionChanged(hasSelection, previewText)
-                                        }
-                                        webView.onHighlightClicked = { highlightId ->
-                                            viewModel.onHighlightClicked(highlightId)
-                                        }
-                                        webView.onHighlightCaptured = { startOffset, selectedText ->
-                                            viewModel.addHighlight(startOffset, selectedText)
-                                        }
-                                        webView.resourceProvider = { path ->
-                                            viewModel.documentController.openResourceStream(path)
-                                        }
-                                        webView.renderState(
-                                            chapterVersion = uiState.chapterLoadVersion,
-                                            scrollRequestId = uiState.scrollRequestId,
-                                            baseUrl = uiState.currentChapterBaseUrl,
-                                            html = chapterHtml,
-                                            targetScrollFraction = uiState.targetScrollFraction,
-                                            fontSizePercent = uiState.fontSizePercent,
-                                            theme = uiState.readerTheme,
-                                            chapterHighlights = uiState.currentChapterHighlights,
-                                            highlightScrollRequestId = uiState.highlightScrollRequestId,
-                                            targetHighlightId = uiState.targetHighlightId,
-                                            searchHitRequestId = uiState.searchHitRequestId,
-                                            searchHitOccurrence = uiState.searchHitOccurrence,
-                                            searchHitQuery = uiState.searchHitQuery,
-                                        )
-                                    },
-                                    onRelease = { webView ->
-                                        if (activeWebView === webView) {
-                                            activeWebView = null
-                                        }
-                                        webView.releaseResources()
-                                    },
+                                            webView.renderState(
+                                                chapterVersion = uiState.chapterLoadVersion,
+                                                scrollRequestId = uiState.scrollRequestId,
+                                                baseUrl = uiState.currentChapterBaseUrl,
+                                                html = chapterHtml,
+                                                targetScrollFraction = uiState.targetScrollFraction,
+                                                fontSizePercent = uiState.fontSizePercent,
+                                                theme = uiState.readerTheme,
+                                                chapterHighlights = uiState.currentChapterHighlights,
+                                                highlightScrollRequestId = uiState.highlightScrollRequestId,
+                                                targetHighlightId = uiState.targetHighlightId,
+                                                searchHitRequestId = uiState.searchHitRequestId,
+                                                searchHitOccurrence = uiState.searchHitOccurrence,
+                                                searchHitQuery = uiState.searchHitQuery,
+                                            )
+                                        },
+                                        onRelease = { webView ->
+                                            if (activeWebView === webView) {
+                                                activeWebView = null
+                                            }
+                                            webView.releaseResources()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("teks-bab"),
+                                    )
+                                }
+
+                                if (uiState.isChapterLoading) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(text = "Memuat bab...")
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .fillMaxWidth(),
+                            ) {
+                                if (barsState.isVisible) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(backgroundColor)
+                                            .blockTapsBehind(),
+                                    ) {
+                                EpubTopBar(
+                                    chapterIndicatorText = "Bab $currentChapterNumber dari ${uiState.chapterCount}",
+                                    contentColor = contentColor,
+                                    onBack = handleBack,
+                                )
+
+                                if (uiState.bookTitle.isNotBlank()) {
+                                    Text(
+                                        text = uiState.bookTitle,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .testTag("teks-judul-epub"),
+                                    )
+                                }
+
+                                FlowRow(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .testTag("teks-bab"),
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    TextButton(
+                                        onClick = { viewModel.goToPreviousChapter() },
+                                        enabled = uiState.currentChapterIndex > 0,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-bab-sebelumnya"),
+                                    ) {
+                                        Text(text = "Bab sebelumnya")
+                                    }
+
+                                    TextButton(
+                                        onClick = { viewModel.goToNextChapter() },
+                                        enabled = uiState.currentChapterIndex < uiState.chapterCount - 1,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-bab-berikutnya"),
+                                    ) {
+                                        Text(text = "Bab berikutnya")
+                                    }
+
+                                    TextButton(
+                                        onClick = { viewModel.decreaseFontSize() },
+                                        enabled = uiState.canDecreaseFontSize,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-huruf-kecil"),
+                                    ) {
+                                        Text(text = "Huruf lebih kecil")
+                                    }
+
+                                    TextButton(
+                                        onClick = { viewModel.increaseFontSize() },
+                                        enabled = uiState.canIncreaseFontSize,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-huruf-besar"),
+                                    ) {
+                                        Text(text = "Huruf lebih besar")
+                                    }
+
+                                    TextButton(
+                                        onClick = { viewModel.toggleBookmark() },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-tandai-halaman-epub"),
+                                    ) {
+                                        Text(
+                                            text = if (uiState.isCurrentPositionBookmarked) {
+                                                "Hapus tanda"
+                                            } else {
+                                                "Tandai halaman ini"
+                                            },
+                                        )
+                                    }
+
+                                    TextButton(
+                                        onClick = { showBookmarkHighlightPanel = true },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-tanda-highlight"),
+                                    ) {
+                                        Text(text = "Tanda dan highlight")
+                                    }
+
+                                    TextButton(
+                                        onClick = { showSearchDialog = true },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-cari"),
+                                    ) {
+                                        Text(text = "Cari")
+                                    }
+
+                                    TextButton(
+                                        onClick = { viewModel.toggleTheme() },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                                        modifier = Modifier.testTag("tombol-ganti-tema"),
+                                    ) {
+                                        Text(text = "Ganti tema")
+                                    }
+
+                                    KeepScreenOnOption(
+                                        enabled = uiState.keepScreenOn,
+                                        contentColor = contentColor,
+                                        backgroundColor = backgroundColor,
+                                        onToggle = { enabled -> viewModel.setKeepScreenOn(enabled) },
+                                    )
+                                }
+
+                                    HorizontalDivider()
+                                    }
+                                }
+
+                                if (uiState.hasTextSelection) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(backgroundColor)
+                                            .blockTapsBehind(),
+                                    ) {
+                                        HighlightSelectionBar(
+                                            selectedPreviewText = uiState.selectedPreviewText,
+                                            contentColor = contentColor,
+                                            onCreateHighlight = { activeWebView?.captureCurrentSelection() },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (barsState.isVisible) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .background(backgroundColor)
+                                        .blockTapsBehind(),
+                                ) {
+                                    EpubPositionSlider(
+                                        positionFlow = viewModel.readingPosition,
+                                        chapterCount = uiState.chapterCount,
+                                        contentColor = contentColor,
+                                        onJump = { sliderValue -> viewModel.jumpToReadingPosition(sliderValue) },
+                                    )
+                                }
+                            }
+
+                            if (showBookmarkHighlightPanel) {
+                                val panelBookmarks = remember(uiState.bookmarks) {
+                                    uiState.bookmarks.map { bookmark ->
+                                        val scrollPercent = (bookmark.scrollFraction * 100f).roundToInt().coerceIn(0, 100)
+                                        PanelRow(
+                                            id = bookmark.id,
+                                            title = "Bab ${bookmark.chapterIndex + 1} ($scrollPercent%)",
+                                        )
+                                    }
+                                }
+                                val panelHighlights = remember(uiState.highlights) {
+                                    uiState.highlights.map { highlight ->
+                                        PanelRow(
+                                            id = highlight.id,
+                                            title = highlight.chapterTitle,
+                                            subtitle = highlight.selectedText.toPanelSnippet(maxLength = 120),
+                                        )
+                                    }
+                                }
+                                BookmarkHighlightPanel(
+                                    bookmarks = panelBookmarks,
+                                    highlights = panelHighlights,
+                                    backgroundColor = backgroundColor,
+                                    contentColor = contentColor,
+                                    onSelectBookmark = { bookmarkId ->
+                                        val bookmark = uiState.bookmarks.firstOrNull { it.id == bookmarkId }
+                                        if (bookmark != null) {
+                                            showBookmarkHighlightPanel = false
+                                            viewModel.jumpToBookmark(bookmark)
+                                        }
+                                    },
+                                    onDeleteBookmark = { bookmarkId ->
+                                        viewModel.deleteBookmark(bookmarkId)
+                                    },
+                                    onSelectHighlight = { highlightId ->
+                                        val highlight = uiState.highlights.firstOrNull { it.id == highlightId }
+                                        if (highlight != null) {
+                                            showBookmarkHighlightPanel = false
+                                            viewModel.jumpToHighlight(highlight)
+                                        }
+                                    },
+                                    onDeleteHighlight = { highlightId ->
+                                        viewModel.deleteHighlight(highlightId)
+                                    },
+                                    onDismiss = { showBookmarkHighlightPanel = false },
                                 )
                             }
 
-                            if (uiState.isChapterLoading) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(text = "Memuat bab...")
-                                }
+                            if (showSearchDialog) {
+                                EpubSearchDialog(
+                                    searchState = uiState.searchState,
+                                    backgroundColor = backgroundColor,
+                                    contentColor = contentColor,
+                                    onQueryChange = { query -> viewModel.onSearchQueryChanged(query) },
+                                    onSubmitSearch = { viewModel.submitSearch() },
+                                    onSelectResult = { result ->
+                                        showSearchDialog = false
+                                        viewModel.jumpToSearchResult(result)
+                                    },
+                                    onDismiss = { showSearchDialog = false },
+                                )
                             }
-                        }
 
-                        EpubPositionSlider(
-                            positionFlow = viewModel.readingPosition,
-                            chapterCount = uiState.chapterCount,
-                            contentColor = contentColor,
-                            onJump = { sliderValue -> viewModel.jumpToReadingPosition(sliderValue) },
-                        )
-
-                        if (showBookmarkHighlightPanel) {
-                            val panelBookmarks = remember(uiState.bookmarks) {
-                                uiState.bookmarks.map { bookmark ->
-                                    val scrollPercent = (bookmark.scrollFraction * 100f).roundToInt().coerceIn(0, 100)
-                                    PanelRow(
-                                        id = bookmark.id,
-                                        title = "Bab ${bookmark.chapterIndex + 1} ($scrollPercent%)",
-                                    )
-                                }
+                            val clickedHighlight = uiState.clickedHighlight
+                            if (clickedHighlight != null) {
+                                DeleteHighlightDialog(
+                                    highlight = clickedHighlight,
+                                    backgroundColor = backgroundColor,
+                                    contentColor = contentColor,
+                                    onDeleteHighlight = { highlightId ->
+                                        viewModel.deleteHighlight(highlightId)
+                                    },
+                                    onDismiss = { viewModel.dismissClickedHighlight() },
+                                )
                             }
-                            val panelHighlights = remember(uiState.highlights) {
-                                uiState.highlights.map { highlight ->
-                                    PanelRow(
-                                        id = highlight.id,
-                                        title = highlight.chapterTitle,
-                                        subtitle = highlight.selectedText.toPanelSnippet(maxLength = 120),
-                                    )
-                                }
-                            }
-                            BookmarkHighlightPanel(
-                                bookmarks = panelBookmarks,
-                                highlights = panelHighlights,
-                                backgroundColor = backgroundColor,
-                                contentColor = contentColor,
-                                onSelectBookmark = { bookmarkId ->
-                                    val bookmark = uiState.bookmarks.firstOrNull { it.id == bookmarkId }
-                                    if (bookmark != null) {
-                                        showBookmarkHighlightPanel = false
-                                        viewModel.jumpToBookmark(bookmark)
-                                    }
-                                },
-                                onDeleteBookmark = { bookmarkId ->
-                                    viewModel.deleteBookmark(bookmarkId)
-                                },
-                                onSelectHighlight = { highlightId ->
-                                    val highlight = uiState.highlights.firstOrNull { it.id == highlightId }
-                                    if (highlight != null) {
-                                        showBookmarkHighlightPanel = false
-                                        viewModel.jumpToHighlight(highlight)
-                                    }
-                                },
-                                onDeleteHighlight = { highlightId ->
-                                    viewModel.deleteHighlight(highlightId)
-                                },
-                                onDismiss = { showBookmarkHighlightPanel = false },
-                            )
-                        }
-
-                        if (showSearchDialog) {
-                            EpubSearchDialog(
-                                searchState = uiState.searchState,
-                                backgroundColor = backgroundColor,
-                                contentColor = contentColor,
-                                onQueryChange = { query -> viewModel.onSearchQueryChanged(query) },
-                                onSubmitSearch = { viewModel.submitSearch() },
-                                onSelectResult = { result ->
-                                    showSearchDialog = false
-                                    viewModel.jumpToSearchResult(result)
-                                },
-                                onDismiss = { showSearchDialog = false },
-                            )
-                        }
-
-                        val clickedHighlight = uiState.clickedHighlight
-                        if (clickedHighlight != null) {
-                            DeleteHighlightDialog(
-                                highlight = clickedHighlight,
-                                backgroundColor = backgroundColor,
-                                contentColor = contentColor,
-                                onDeleteHighlight = { highlightId ->
-                                    viewModel.deleteHighlight(highlightId)
-                                },
-                                onDismiss = { viewModel.dismissClickedHighlight() },
-                            )
                         }
                     }
                 }

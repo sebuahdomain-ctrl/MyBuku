@@ -2,6 +2,7 @@ package id.mybuku.app.rak
 
 import id.mybuku.app.data.BookEntity
 import id.mybuku.app.data.BookStatus
+import id.mybuku.app.lompat.ReaderOpenTarget
 
 /** The five tabs of the Rak screen, in display order. */
 enum class RakTab(val label: String) {
@@ -29,6 +30,7 @@ data class RakMarkerItem(
     val isHighlight: Boolean,
     val snippet: String?,
     val createdAt: Long,
+    val target: ReaderOpenTarget,
 )
 
 /** UI state for the Rak screen. Lists are already filtered by [query] and ordered. */

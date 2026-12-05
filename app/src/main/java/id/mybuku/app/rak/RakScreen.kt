@@ -91,6 +91,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.mybuku.app.data.BookEntity
 import id.mybuku.app.data.BookStatus
+import id.mybuku.app.lompat.ReaderOpenTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -109,8 +110,8 @@ private val StatusOptions = listOf(
 @Composable
 fun RakScreen(
     viewModel: RakViewModel,
-    onOpenPdf: (BookEntity) -> Unit,
-    onOpenEpub: (BookEntity) -> Unit,
+    onOpenPdf: (BookEntity, ReaderOpenTarget?) -> Unit,
+    onOpenEpub: (BookEntity, ReaderOpenTarget?) -> Unit,
     onOpenStatistik: () -> Unit,
     onOpenCadangan: () -> Unit,
     modifier: Modifier = Modifier,
@@ -224,6 +225,9 @@ fun RakScreen(
                             tab = RakTab.entries[page],
                             state = uiState,
                             onOpenBook = { book -> viewModel.onBookClicked(book, onOpenPdf, onOpenEpub) },
+                            onOpenMarker = { marker ->
+                                viewModel.onBookClicked(marker.book, onOpenPdf, onOpenEpub, marker.target)
+                            },
                             onOpenMenu = { bookId -> statusBookId = bookId },
                             onAddBooks = { showAddSheet = true },
                         )
@@ -557,6 +561,7 @@ private fun RakPage(
     tab: RakTab,
     state: RakUiState,
     onOpenBook: (BookEntity) -> Unit,
+    onOpenMarker: (RakMarkerItem) -> Unit,
     onOpenMenu: (Long) -> Unit,
     onAddBooks: () -> Unit,
 ) {
@@ -590,7 +595,7 @@ private fun RakPage(
                 items(state.markers, key = { it.key }) { marker ->
                     MarkerRow(
                         marker = marker,
-                        onClick = { onOpenBook(marker.book) },
+                        onClick = { onOpenMarker(marker) },
                     )
                 }
             }

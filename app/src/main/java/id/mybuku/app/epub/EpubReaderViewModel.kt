@@ -10,6 +10,8 @@ import id.mybuku.app.cari.EpubTextSearchEngine
 import id.mybuku.app.data.MyBukuDatabase
 import id.mybuku.app.highlight.EpubHighlightItem
 import id.mybuku.app.highlight.EpubHighlightRepository
+import id.mybuku.app.lompat.PendingOpenTarget
+import id.mybuku.app.lompat.ReaderOpenTarget
 import id.mybuku.app.pengaturan.EpubFontSizePreferences
 import id.mybuku.app.pengaturan.EpubFontSizeRepository
 import id.mybuku.app.pengaturan.KeepScreenOnPreferences
@@ -25,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +67,7 @@ class EpubReaderViewModel(
     private var activeScrollFraction: Float = 0f
     private var lastPersistedProgress: ProgressSnapshot? = null
     private var lastPersistedCompleted: Boolean = false
+    private val pendingOpenTarget = PendingOpenTarget()
 
     private data class ProgressSnapshot(
         val bookId: Long,
@@ -108,11 +112,20 @@ class EpubReaderViewModel(
         }
     }
 
+    /** Sets where the next opening of [bookId] starts. Null opens from saved progress. */
+    fun setOpenTarget(
+        bookId: Long,
+        target: ReaderOpenTarget?,
+    ) {
+        pendingOpenTarget.set(bookId, target)
+    }
+
     fun openBook(
         bookId: Long,
         uriString: String,
         fallbackTitle: String,
     ) {
+        val openTarget = pendingOpenTarget.take(bookId)
         openJob?.cancel()
         chapterJob?.cancel()
         bookmarkObserveJob?.cancel()
@@ -156,10 +169,40 @@ class EpubReaderViewModel(
 
             when (val result = documentController.open(uriString, fallbackTitle)) {
                 is OpenEpubResult.Success -> {
-                    val initialPos = epubProgressRepository.getInitialPosition(
-                        bookId = bookId,
-                        totalChapters = result.chapterCount,
-                    )
+                    val initialPos = when (openTarget) {
+                        is ReaderOpenTarget.EpubPosition -> epubBookmarkRepository.resolveTargetPosition(
+                            bookmarkChapterIndex = openTarget.chapterIndex,
+                            bookmarkScrollFraction = openTarget.scrollFraction,
+                            totalChapters = result.chapterCount,
+                        )
+
+                        is ReaderOpenTarget.EpubHighlight -> EpubSavedPosition(
+                            chapterIndex = epubHighlightRepository.resolveTargetChapterIndex(
+                                highlightChapterIndex = openTarget.chapterIndex,
+                                totalChapters = result.chapterCount,
+                            ),
+                            scrollFraction = 0f,
+                        )
+
+                        else -> epubProgressRepository.getInitialPosition(
+                            bookId = bookId,
+                            totalChapters = result.chapterCount,
+                        )
+                    }
+                    // A highlight target needs the highlights ready before the chapter is shown,
+                    // so the reader can scroll to the highlighted text right after the page loads.
+                    val highlightTarget = openTarget as? ReaderOpenTarget.EpubHighlight
+                    val initialHighlights = if (highlightTarget != null) {
+                        epubHighlightRepository.observeHighlightsForBook(
+                            bookId = bookId,
+                            chapterTitleProvider = { chapterIndex -> documentController.getChapterTitle(chapterIndex) },
+                        ).first()
+                    } else {
+                        null
+                    }
+                    val targetHighlightId = highlightTarget?.highlightId?.takeIf { id ->
+                        initialHighlights.orEmpty().any { it.id == id && it.chapterIndex == initialPos.chapterIndex }
+                    }
                     val chapterContent = documentController.loadChapterHtml(
                         chapterIndex = initialPos.chapterIndex,
                         theme = savedTheme,
@@ -214,7 +257,27 @@ class EpubReaderViewModel(
                             readerTheme = savedTheme,
                             isCurrentPositionBookmarked = bookmarked,
                             openErrorMessage = null,
-                        )
+                        ).let { opened ->
+                            if (initialHighlights == null) {
+                                opened
+                            } else {
+                                opened.copy(
+                                    highlights = initialHighlights,
+                                    currentChapterHighlights = initialHighlights.filter {
+                                        it.chapterIndex == initialPos.chapterIndex
+                                    },
+                                    targetHighlightId = targetHighlightId,
+                                    highlightScrollRequestId = if (targetHighlightId != null) {
+                                        opened.highlightScrollRequestId + 1
+                                    } else {
+                                        opened.highlightScrollRequestId
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (openTarget != null) {
+                        scheduleDebouncedSave()
                     }
                 }
 

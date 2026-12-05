@@ -15,6 +15,7 @@ import id.mybuku.app.data.FolderAccessHelper
 import id.mybuku.app.data.FolderCheckResult
 import id.mybuku.app.data.MyBukuDatabase
 import id.mybuku.app.epub.EpubProgressRepository
+import id.mybuku.app.lompat.ReaderOpenTarget
 import id.mybuku.app.pengaturan.ReaderTheme
 import id.mybuku.app.pengaturan.ReaderThemePreferences
 import id.mybuku.app.pengaturan.ReaderThemeRepository
@@ -174,10 +175,12 @@ class RakViewModel(
         }
     }
 
+    /** Opens a book; [target] is set only for items of the Ditandai tab, null opens from saved progress. */
     fun onBookClicked(
         book: BookEntity,
-        onOpenPdf: (BookEntity) -> Unit,
-        onOpenEpub: (BookEntity) -> Unit,
+        onOpenPdf: (BookEntity, ReaderOpenTarget?) -> Unit,
+        onOpenEpub: (BookEntity, ReaderOpenTarget?) -> Unit,
+        target: ReaderOpenTarget? = null,
     ) {
         if (book.isMissing) {
             _uiState.update { it.copy(errorMessage = "File tidak ditemukan") }
@@ -187,12 +190,12 @@ class RakViewModel(
         when (book.type) {
             BookType.EPUB -> {
                 _uiState.update { it.copy(errorMessage = null) }
-                onOpenEpub(book)
+                onOpenEpub(book, target)
             }
 
             BookType.PDF -> {
                 _uiState.update { it.copy(errorMessage = null) }
-                onOpenPdf(book)
+                onOpenPdf(book, target)
             }
         }
     }
@@ -271,6 +274,7 @@ class RakViewModel(
                     isHighlight = raw.isHighlight,
                     snippet = raw.snippet,
                     createdAt = raw.createdAt,
+                    target = raw.target,
                 )
             }
             .sortedByDescending { it.createdAt }

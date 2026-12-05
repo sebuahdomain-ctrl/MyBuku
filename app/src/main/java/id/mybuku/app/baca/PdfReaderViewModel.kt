@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.mybuku.app.data.MyBukuDatabase
+import id.mybuku.app.lompat.PendingOpenTarget
+import id.mybuku.app.lompat.ReaderOpenTarget
 import id.mybuku.app.pengaturan.KeepScreenOnPreferences
 import id.mybuku.app.pengaturan.KeepScreenOnRepository
 import id.mybuku.app.pengaturan.ReaderThemePreferences
@@ -51,6 +53,7 @@ class PdfReaderViewModel(
     private var lastPersistedProgress: Triple<Long, Int, Int>? = null
     private var lastPersistedZoom: Pair<Long, Float>? = null
     private var lastPersistedCompleted: Boolean = false
+    private val pendingOpenTarget = PendingOpenTarget()
 
     init {
         viewModelScope.launch {
@@ -65,10 +68,19 @@ class PdfReaderViewModel(
         }
     }
 
+    /** Sets where the next opening of [bookId] starts. Null opens from saved progress. */
+    fun setOpenTarget(
+        bookId: Long,
+        target: ReaderOpenTarget?,
+    ) {
+        pendingOpenTarget.set(bookId, target)
+    }
+
     fun openBook(
         bookId: Long,
         uriString: String,
     ) {
+        val openTarget = pendingOpenTarget.take(bookId) as? ReaderOpenTarget.PdfPage
         openJob?.cancel()
         preloadJob?.cancel()
         bookmarkObserveJob?.cancel()
@@ -103,10 +115,17 @@ class PdfReaderViewModel(
 
             when (val result = pdfDocumentController.open(uriString)) {
                 is OpenPdfResult.Success -> {
-                    val initialPageIndex = readingProgressRepository.getInitialPageIndex(
-                        bookId = bookId,
-                        totalPages = result.pageCount,
-                    )
+                    val initialPageIndex = if (openTarget != null) {
+                        bookmarkRepository.resolveTargetPageIndex(
+                            bookmarkPageNumber = openTarget.pageNumber,
+                            totalPages = result.pageCount,
+                        )
+                    } else {
+                        readingProgressRepository.getInitialPageIndex(
+                            bookId = bookId,
+                            totalPages = result.pageCount,
+                        )
+                    }
                     val wasAlreadyCompleted = readingProgressRepository.isSavedProgressCompleted(
                         bookId = bookId,
                         totalPages = result.pageCount,

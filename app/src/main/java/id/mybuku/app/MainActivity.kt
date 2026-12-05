@@ -86,13 +86,15 @@ class MainActivity : ComponentActivity() {
                                 viewModel = rakViewModel,
                                 onOpenStatistik = { showStatistik = true },
                                 onOpenCadangan = { showCadangan = true },
-                                onOpenPdf = { book ->
+                                onOpenPdf = { book, target ->
+                                    pdfReaderViewModel.setOpenTarget(book.id, target)
                                     activeBookId = book.id
                                     activeBookUri = book.uri
                                     activeBookTitle = book.displayName
                                     activeBookType = BookType.PDF
                                 },
-                                onOpenEpub = { book ->
+                                onOpenEpub = { book, target ->
+                                    epubReaderViewModel.setOpenTarget(book.id, target)
                                     activeBookId = book.id
                                     activeBookUri = book.uri
                                     activeBookTitle = book.displayName

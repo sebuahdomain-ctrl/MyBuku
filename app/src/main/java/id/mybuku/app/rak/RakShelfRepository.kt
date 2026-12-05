@@ -5,6 +5,7 @@ import id.mybuku.app.data.EpubBookmarkDao
 import id.mybuku.app.data.EpubHighlightDao
 import id.mybuku.app.data.EpubProgressDao
 import id.mybuku.app.data.ReadingProgressDao
+import id.mybuku.app.lompat.ReaderOpenTarget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlin.math.roundToInt
@@ -23,6 +24,7 @@ data class RakMarkerRaw(
     val isHighlight: Boolean,
     val snippet: String?,
     val createdAt: Long,
+    val target: ReaderOpenTarget,
 )
 
 /** Read-only data for the Rak: last read info per book and all bookmarks and highlights. */
@@ -71,6 +73,7 @@ class RakShelfRepository(
                         isHighlight = false,
                         snippet = null,
                         createdAt = bookmark.createdAt,
+                        target = ReaderOpenTarget.PdfPage(pageNumber = bookmark.pageNumber),
                     ),
                 )
             }
@@ -84,6 +87,10 @@ class RakShelfRepository(
                         isHighlight = false,
                         snippet = null,
                         createdAt = bookmark.createdAt,
+                        target = ReaderOpenTarget.EpubPosition(
+                            chapterIndex = bookmark.chapterIndex,
+                            scrollFraction = bookmark.scrollFraction,
+                        ),
                     ),
                 )
             }
@@ -96,6 +103,10 @@ class RakShelfRepository(
                         isHighlight = true,
                         snippet = highlight.selectedText.trim().replace(Regex("\\s+"), " "),
                         createdAt = highlight.createdAt,
+                        target = ReaderOpenTarget.EpubHighlight(
+                            highlightId = highlight.id,
+                            chapterIndex = highlight.chapterIndex,
+                        ),
                     ),
                 )
             }

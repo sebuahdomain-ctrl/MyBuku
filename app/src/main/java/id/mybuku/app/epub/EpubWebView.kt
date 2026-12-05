@@ -26,6 +26,7 @@ class EpubWebView(
     var onSelectionStateChanged: ((Boolean, String) -> Unit)? = null
     var onHighlightClicked: ((Long) -> Unit)? = null
     var onHighlightCaptured: ((Int, String) -> Unit)? = null
+    var onCenterTap: (() -> Unit)? = null
     var resourceProvider: ((String) -> EpubResourceStream?)? = null
 
     private var appliedChapterVersion: Int = -1
@@ -100,6 +101,17 @@ class EpubWebView(
         }
 
         addJavascriptInterface(LocalJsBridge(), EpubWebBridgeScript.JS_INTERFACE_NAME)
+        addJavascriptInterface(
+            EpubCenterTapReceiver(
+                runOnMain = { runnable -> post(runnable) },
+                onCenterTap = {
+                    if (!isReleased) {
+                        onCenterTap?.invoke()
+                    }
+                },
+            ),
+            EpubCenterTapScript.JS_INTERFACE_NAME,
+        )
 
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -132,6 +144,7 @@ class EpubWebView(
                 if (isReleased || url == "about:blank") return
                 isPageReady = true
                 evaluateJavascript(EpubWebBridgeScript.INSTALL_SCRIPT, null)
+                evaluateJavascript(EpubCenterTapScript.INSTALL_SCRIPT, null)
                 evaluateJavascript(EpubWebBridgeScript.buildRenderHighlightsScript(appliedHighlights), null)
 
                 val highlightToScroll = pendingHighlightIdToScroll
@@ -362,8 +375,10 @@ class EpubWebView(
         onSelectionStateChanged = null
         onHighlightClicked = null
         onHighlightCaptured = null
+        onCenterTap = null
         resourceProvider = null
         removeJavascriptInterface(EpubWebBridgeScript.JS_INTERFACE_NAME)
+        removeJavascriptInterface(EpubCenterTapScript.JS_INTERFACE_NAME)
         stopLoading()
         loadUrl("about:blank")
         clearHistory()
